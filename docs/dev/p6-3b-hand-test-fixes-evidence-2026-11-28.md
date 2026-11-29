@@ -160,8 +160,8 @@ restored to 9 / 30; the maintainer confirmed the room was quiet (19:10).
 | | E4B | E2B |
 |---|---|---|
 | Runs answered | 4 / 5 | 5 / 5 |
-| Heard | "3加5等于几。" every time (CER 0.333, only the digits differ) | "3加5等于几。" in runs 1 - 4; run 5 also took in about 5 s of unrelated speech after the question (31 characters, CER 3.5) |
-| Answer | "3加5等于 **8**。" (correct) | "3加5等于 **8**。" in runs 1 - 4; run 5 answered both parts (439 characters) |
+| Heard | "3加5等于几" every time (CER 0.333, only the digits differ) | "3加5等于几" in runs 1 - 4; run 5 also took in about 5 s of unrelated speech after the question (31 characters, CER 3.5) |
+| Answer | "3加5等于 **8**" (correct) | "3加5等于 **8**" in runs 1 - 4; run 5 answered both parts (439 characters) |
 | Ready -> heard | 3.7 - 4.2 s | 3.7 - 3.9 s (run 5: 9.1 s) |
 | Asked -> answered | 4.1 - 4.8 s | 1.2 - 2.3 s (run 5: 14.0 s) |
 | Answered -> spoken | 2.8 - 4.3 s | 2.7 - 4.0 s (run 5: 97.5 s) |

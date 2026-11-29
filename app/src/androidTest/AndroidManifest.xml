@@ -18,6 +18,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- The window of a recognizer sheet, started by the fake recognizer or by a test; no filter, so no chooser lists it. -->
+        <activity
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.FakeRecognizerSheetActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 
 </manifest>

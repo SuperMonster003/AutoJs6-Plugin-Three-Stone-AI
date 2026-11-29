@@ -47,6 +47,7 @@ GATE = [PACKAGE + name for name in (
     ".ChatBranchDeviceTest",
     ".ChatExportDeviceTest",
     ".ChatGenerationContinuityDeviceTest",
+    ".ChatKeyboardScrollDeviceTest",
     ".ChatReasoningCardDeviceTest",
     ".HostSnapshotCopyDeviceTest",
     ".HostSnapshotThreadTest",

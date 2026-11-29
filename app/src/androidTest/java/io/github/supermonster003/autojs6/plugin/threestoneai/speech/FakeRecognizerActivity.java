@@ -14,7 +14,9 @@ import java.util.ArrayList;
  * A script ({@link #EXTRA_SCRIPT_ID} with codes and texts) answers successive requests in order and
  * repeats its last entry. Its position is kept in this package's preferences, not in memory: with a
  * large local model loaded the system may end this process between two requests (XQ-DQ72 with Gemma 4
- * E4B), which replayed the script from its first entry.
+ * E4B), which replayed the script from its first entry. With {@link #EXTRA_SHEET_MILLIS} the answer comes
+ * from {@link FakeRecognizerSheetActivity}, which has a window and shows for that long: like a real
+ * recognizer sheet it takes the window focus, so the keyboard of the chat goes away and comes back.
  */
 public final class FakeRecognizerActivity extends Activity {
     static final String EXTRA_RESULT_CODE = "io.github.supermonster003.threestoneai.test.RESULT_CODE";
@@ -23,6 +25,8 @@ public final class FakeRecognizerActivity extends Activity {
     static final String EXTRA_SCRIPT_ID = "io.github.supermonster003.threestoneai.test.SCRIPT_ID";
     static final String EXTRA_SCRIPT_CODES = "io.github.supermonster003.threestoneai.test.SCRIPT_CODES";
     static final String EXTRA_SCRIPT_TEXTS = "io.github.supermonster003.threestoneai.test.SCRIPT_TEXTS";
+
+    static final String EXTRA_SHEET_MILLIS = "io.github.supermonster003.threestoneai.test.SHEET_MILLIS";
 
     private static final String SCRIPT_PREFERENCES = "fake-recognizer-script";
     private static final String KEY_SCRIPT_ID = "id";
@@ -51,13 +55,28 @@ public final class FakeRecognizerActivity extends Activity {
                 + "|" + request.getStringExtra(RecognizerIntent.EXTRA_PROMPT)
                 + "|" + request.getIntExtra(RecognizerIntent.EXTRA_MAX_RESULTS, -1);
         }
+        long sheetMillis = request.getLongExtra(EXTRA_SHEET_MILLIS, 0L);
+        if (sheetMillis > 0L) {
+            startActivity(new Intent(this, FakeRecognizerSheetActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+                .putExtra(EXTRA_SHEET_MILLIS, sheetMillis)
+                .putExtra(EXTRA_RESULT_CODE, code)
+                .putExtra(EXTRA_RESULT_TEXT, text));
+            finish();
+            return;
+        }
+        answer(this, code, text);
+    }
+
+    /** Gives the text back as the only recognizer result and closes the activity. */
+    static void answer(Activity activity, int code, String text) {
         Intent data = null;
         if (text != null && !text.isEmpty()) {
             ArrayList<String> results = new ArrayList<>();
             results.add(text);
             data = new Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, results);
         }
-        setResult(code, data);
-        finish();
+        activity.setResult(code, data);
+        activity.finish();
     }
 }

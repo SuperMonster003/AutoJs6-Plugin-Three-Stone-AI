@@ -146,7 +146,7 @@ class ChatActivity : ConfiguredActivity() {
     private val modelPickerFavorites by lazy { ModelPickerFavoritesStore(this) }
     private lateinit var contextUsageStatus: TextView
     private lateinit var searchInput: EditText
-    private lateinit var messagesScroll: ScrollView
+    private lateinit var messagesScroll: ChatMessagesScrollView
     private lateinit var messagesColumn: LinearLayout
     private lateinit var emptyStateScroll: ScrollView
     private lateinit var emptyState: LinearLayout
@@ -455,7 +455,7 @@ class ChatActivity : ConfiguredActivity() {
             val current = messages.singleOrNull { message -> message.id == generation.assistantMessageId }
                 ?: return
             if (current.status != ChatMessageStatus.GENERATING) return
-            val followOutput = uiSettings.followStreamingOutput && !searchExpanded && isNearBottom()
+            val followOutput = uiSettings.followStreamingOutput && !searchExpanded && messagesScroll.isFollowing
             replaceMessage(current.copy(text = generation.text, reasoning = generation.reasoning))
             feedReading(generation.assistantMessageId, final = false)
             if (followOutput) scrollToBottom()
@@ -466,7 +466,7 @@ class ChatActivity : ConfiguredActivity() {
             val current = messages.singleOrNull { message -> message.id == generation.assistantMessageId }
                 ?: return
             if (current.status != ChatMessageStatus.GENERATING || current.reasoning == generation.reasoning) return
-            val followOutput = uiSettings.followStreamingOutput && !searchExpanded && isNearBottom()
+            val followOutput = uiSettings.followStreamingOutput && !searchExpanded && messagesScroll.isFollowing
             replaceMessage(current.copy(reasoning = generation.reasoning))
             if (followOutput) scrollToBottom()
         }
@@ -746,7 +746,10 @@ class ChatActivity : ConfiguredActivity() {
             shown != null && message != null &&
             (message.text != shown.text || message.target != shown.target || message.reasoning != shown.reasoning)
         ) {
+            // What a reply grew by while the chat was stopped is followed like what it shows as it streams.
+            val followOutput = uiSettings.followStreamingOutput && !searchExpanded && messagesScroll.isFollowing
             replaceMessage(message.copy(text = shown.text, target = shown.target, reasoning = shown.reasoning))
+            if (followOutput) scrollToBottom()
         }
         val assistantMessageId = message?.id
         val changed = isGenerating != (assistantMessageId != null) || activeAssistantMessageId != assistantMessageId
@@ -960,7 +963,7 @@ class ChatActivity : ConfiguredActivity() {
                 disableTransitionType(android.animation.LayoutTransition.DISAPPEARING)
             }
         }
-        messagesScroll = ScrollView(this).apply {
+        messagesScroll = ChatMessagesScrollView(this, dp(NEAR_BOTTOM_DP)) { uiSettings.followStreamingOutput }.apply {
             isFillViewport = true
             clipToPadding = false
             addView(
@@ -3165,7 +3168,7 @@ class ChatActivity : ConfiguredActivity() {
 
     private fun updateScrollToBottomButton() {
         if (!::scrollToBottomButton.isInitialized) return
-        val visible = messages.isNotEmpty() && !isNearBottom()
+        val visible = messages.isNotEmpty() && !messagesScroll.isNearBottom
         if (visible == (scrollToBottomButton.visibility == View.VISIBLE)) return
         if (visible) {
             scrollToBottomButton.alpha = 0f
@@ -3541,7 +3544,7 @@ class ChatActivity : ConfiguredActivity() {
     private fun stopGeneration(showToast: Boolean = true) {
         if (!generationCoordinator.isGenerating) return
         stopReading()
-        val followOutput = uiSettings.followStreamingOutput && !searchExpanded && isNearBottom()
+        val followOutput = uiSettings.followStreamingOutput && !searchExpanded && messagesScroll.isFollowing
         val stopped = generationCoordinator.stop()
         if (stopped != null && stopped.conversationId == currentConversationId) {
             val current = messages.singleOrNull { message -> message.id == stopped.assistantMessageId }
@@ -3687,7 +3690,7 @@ class ChatActivity : ConfiguredActivity() {
                     val top = turnAnchorView(turnIndex)?.let(::offsetInScroll) ?: return true
                     val content = messagesScroll.getChildAt(0) ?: return true
                     val maximum = (content.height - messagesScroll.height).coerceAtLeast(0)
-                    messagesScroll.scrollTo(0, (top - offset).coerceIn(0, maximum))
+                    messagesScroll.jumpTo((top - offset).coerceIn(0, maximum))
                     return true
                 }
             },
@@ -4783,21 +4786,7 @@ class ChatActivity : ConfiguredActivity() {
         }
     }
 
-    private fun isNearBottom(): Boolean {
-        val content = messagesScroll.getChildAt(0) ?: return true
-        val remaining = content.height - messagesScroll.height - messagesScroll.scrollY
-        return remaining <= dp(NEAR_BOTTOM_DP)
-    }
-
-    private fun scrollToBottom() {
-        messagesScroll.post {
-            val content = messagesScroll.getChildAt(0) ?: return@post
-            messagesScroll.smoothScrollTo(
-                0,
-                (content.height - messagesScroll.height).coerceAtLeast(0),
-            )
-        }
-    }
+    private fun scrollToBottom() = messagesScroll.scrollToBottom()
 
     private fun hideKeyboard(target: View = input) {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(

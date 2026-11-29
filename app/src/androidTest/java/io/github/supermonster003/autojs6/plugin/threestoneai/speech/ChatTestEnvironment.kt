@@ -52,14 +52,27 @@ internal class ChatTestEnvironment(
         context.getSharedPreferences("chat-composer-draft", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    /** Answers successive recognizer requests with [steps] (result code to text); the last repeats. */
-    fun script(vararg steps: Pair<Int, String>) {
+    /**
+     * Answers successive recognizer requests with [steps] (result code to text); the last repeats. With [sheetMillis]
+     * each answer comes from a sheet that covers the chat for that long, so the keyboard goes away meanwhile.
+     */
+    fun script(vararg steps: Pair<Int, String>, sheetMillis: Long = 0L) {
         DictationIntents.testPackage = fakeRecognizerPackage
         DictationIntents.testExtras = android.os.Bundle().apply {
             putString(FakeRecognizerActivity.EXTRA_SCRIPT_ID, UUID.randomUUID().toString())
             putIntArray(FakeRecognizerActivity.EXTRA_SCRIPT_CODES, steps.map { it.first }.toIntArray())
             putStringArray(FakeRecognizerActivity.EXTRA_SCRIPT_TEXTS, steps.map { it.second }.toTypedArray())
+            putLong(FakeRecognizerActivity.EXTRA_SHEET_MILLIS, sheetMillis)
         }
+    }
+
+    /** Covers [activity] with the sheet of the fake recognizer for [millis]; nothing is recognized. */
+    fun cover(activity: ChatActivity, millis: Long) {
+        activity.startActivity(
+            Intent()
+                .setClassName(fakeRecognizerPackage, FakeRecognizerSheetActivity::class.java.name)
+                .putExtra(FakeRecognizerActivity.EXTRA_SHEET_MILLIS, millis),
+        )
     }
 
     fun launchChat(): ActivityScenario<ChatActivity> =

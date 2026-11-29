@@ -3,7 +3,7 @@
 The maintainer's hand test of the voice release candidate (2026-11-28 10:16 - 13:02, XQ-DQ72, debug build vc 385)
 found five problems, F1 - F5. This records how each was traced and verified (roadmap 10.5 P6-3b, decisions D222 - D229,
 pending items Q94 - Q96, decided 2026-11-29; D230 for Q95). Device: XQ-AT72 (QV710AF65F, Android 12 / API 31), Gemma 4 E2B IT downloaded on the device,
-3-Macaw Speech 1.6.1, AutoJs6 6.8.1. XQ-DQ72 (Gemma 4 E4B) was offline; the checks that need it are listed at the end.
+3-Macaw Speech 1.6.1, AutoJs6 6.8.1. XQ-DQ72 (Gemma 4 E4B) was offline on 11-28; its checks are at the end (2026-11-29).
 
 ## A1: "Resource cache already has an active lease" with a local model (F2)
 
@@ -125,10 +125,49 @@ the "before" runs the fact had left the last two rounds by round 6 and the summa
 process was ended between two recognizer requests (E4B holds about 4.3 GB) and the fake recognizer kept its script
 position in memory; it is kept in preferences now and the receipt checks that the questions went out once, in order.
 
-## Still open (XQ-DQ72)
+## A2 (b) and (c) on XQ-DQ72 (2026-11-29)
 
-- A2 (b): whether `LOW_MEMORY` (`BINDER_DIED`) of `:provider` with E4B is gone after D227; compare oom adj, process
-  state, meminfo and the exit reasons. If it is still the device's memory limit: keep the error code, explain the lack
-  of memory, add a README FAQ entry in ten languages.
-- A2 (c): the README example five times each with E2B and E4B from a played recording
-  (`device_script_voice_example.py --model E2B --model E4B --runs 5 --play <wav> --expected <text> --memory`).
+Device: XQ-DQ72 (QV770340J7, Android 13 / API 33, 12 GB), this build (vc 388) installed over vc 385 with its data
+(the maintainer agreed), Gemma 4 E4B IT on the device, Gemma 4 E2B IT downloaded for (c), 3-Macaw Speech debug build
+vc 200 (card C), AutoJs6 6.8.1. PSS and MemAvailable are sampled about every 2 s, so the peaks are lower bounds.
+
+(b) `.python/device_engine_handover.py --serial QV770340J7 --model E4B` three times (a local voice round, then the
+README example in AutoJs6 with a fixed question and no sound, then another voice round), and the example alone three
+times (`device_script_voice_example.py --model E4B --runs 3 --question ... --no-speak --memory`):
+
+| Run | The chat gives its engine back | Main PSS | `:provider` peak PSS | Lowest MemAvailable | Script |
+|---|---|---|---|---|---|
+| After a voice round, 1 | `free` in 561 ms | 4306 -> 637 MB | 3472 MB | 3066 MB | `BINDER_DIED` |
+| After a voice round, 2 | `free` in 653 ms | 4360 -> 641 MB | 1798 MB | 3721 MB | `BINDER_DIED` |
+| After a voice round, 3 | `free` in 295 ms | 4380 -> 651 MB | 2168 MB | 3750 MB | answered in 3712 ms |
+| Example alone, 3 runs | nothing held | not loaded | 1925 - 2320 MB | 4400 - 4779 MB | 3 / 3, answered in 2.9 - 3.9 s |
+
+Both failures are `:provider` exits with reason 3 (`LOW_MEMORY`) at importance 100: it was a visible process answering
+AutoJs6 while it loaded the model, swap was nearly full, and lmkd ended the input method and other visible apps in the
+same seconds. D227 did its part (the chat's copy was gone in under 0.7 s), and the hand test of 11-28 before D227 had
+recorded the same `LOW_MEMORY` at importance 100, so what is left is this device's limit for loading the 4.4 GB model
+while other apps are visible, not two copies of it. As the card asks: `BINDER_DIED` stays (AutoJs6 writes its text),
+and the README voice FAQ has an eighth entry in ten languages (the lack of memory; E4B about 4.4 GB, E2B about 2 GB;
+close some apps and try again, or use a smaller model). Generating script answers in the process that already holds
+the engine is pending item Q97 (A, the FAQ, taken ahead).
+
+(c) `.python/device_script_voice_example.py --serial QV770340J7 --model E4B|E2B --runs 5 --play q-zh-padded.wav
+--expected 三加五等于几 --memory`: the README example listens, asks the local model and speaks the answer, while the
+script itself plays a recording of "三加五等于几?" (a Windows text-to-speech voice, 16 kHz, 0.5 s of silence before and
+1 s after) through the phone's speaker as soon as the session is ready. Media volume 21 / 30 (70 %) during the runs,
+restored to 9 / 30; the maintainer confirmed the room was quiet (19:10).
+
+| | E4B | E2B |
+|---|---|---|
+| Runs answered | 4 / 5 | 5 / 5 |
+| Heard | "3加5等于几。" every time (CER 0.333, only the digits differ) | "3加5等于几。" in runs 1 - 4; run 5 also took in about 5 s of unrelated speech after the question (31 characters, CER 3.5) |
+| Answer | "3加5等于 **8**。" (correct) | "3加5等于 **8**。" in runs 1 - 4; run 5 answered both parts (439 characters) |
+| Ready -> heard | 3.7 - 4.2 s | 3.7 - 3.9 s (run 5: 9.1 s) |
+| Asked -> answered | 4.1 - 4.8 s | 1.2 - 2.3 s (run 5: 14.0 s) |
+| Answered -> spoken | 2.8 - 4.3 s | 2.7 - 4.0 s (run 5: 97.5 s) |
+| `:provider` peak PSS, lowest MemAvailable | 4347 MB, 3207 MB | 2155 MB, 3654 MB |
+| Failures | run 1 `BINDER_DIED`: `:provider` `LOW_MEMORY` at importance 100 while loading (2252 MB); the chat held no engine (main 112 MB) | none, and no `:provider` exit |
+
+In E2B run 5 the session went on listening after the recording ended because more speech followed (a session ends only after a pause); the recording, silence included, is under 4 s long, so this was most likely someone talking near the phone, not the plugin. A cached `:provider` (importance 400) was also ended for memory after an E4B run, with no effect on
+the results. Observation, not changed: the answer's Markdown (`**8**`; the long E2B answer also had headings and a LaTeX
+formula) goes to `speech.speak` as it is; the example does not strip it.

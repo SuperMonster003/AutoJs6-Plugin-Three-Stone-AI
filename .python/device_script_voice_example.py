@@ -266,9 +266,23 @@ def main():
         shell("rm", "-rf", REMOTE, check=False)
     report = {"results": results}
     if args.memory:
+        # One record per "ApplicationExitInfo #n"; its timestamp line names it (the reason lines repeat verbatim).
+        def records(text):
+            found = []
+            for block in re.split(r"ApplicationExitInfo #\d+:", text)[1:]:
+                stamp = re.search(r"timestamp=(\S+ \S+) pid=(\d+)", block)
+                process = re.search(r"process=(\S+) reason=(\d+ \([^)]*\))", block)
+                importance = re.search(r"importance=(\d+)", block)
+                if stamp and process:
+                    found.append(f"{stamp.group(1)} pid={stamp.group(2)} {process.group(1)} reason={process.group(2)} "
+                                 f"importance={importance.group(1) if importance else '?'}")
+            return found
+        before = set(records(exits_before))
         after = shell("dumpsys", "activity", "exit-info", PACKAGE, check=False)
-        report["providerExitsAdded"] = [line.strip() for line in after.splitlines()
-                                        if "reason=" in line and line not in exits_before][:20]
+        report["providerExitsAdded"] = [entry for entry in records(after)
+                                        if entry not in before and ":provider " in entry][:20]
+        for entry in report["providerExitsAdded"]:
+            print(f"  :provider exit: {entry}")
     (output / f"{args.label}.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"  results -> {output / (args.label + '.json')}")
     return 0 if all(not entry.get("error") for entry in results) else 1

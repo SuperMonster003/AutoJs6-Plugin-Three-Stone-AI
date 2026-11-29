@@ -8,6 +8,13 @@ import kotlin.math.ceil
 internal object ContextPolicy {
     const val DEFAULT_INPUT_TOKEN_BUDGET = 16_384
     const val DEFAULT_OUTPUT_TOKEN_RESERVE = 4_096
+
+    /**
+     * Output reserve, as a share of a known target window, when "maximum output tokens" is not
+     * limited (D230). LiteRT-LM's 4,096-token cache minus the 4,096 default left one input token,
+     * so every local turn started a new session with almost nothing of the conversation.
+     */
+    const val UNLIMITED_OUTPUT_RESERVE_PERCENT = 25
     const val SAFETY_MARGIN_PERCENT = 8
     const val SOFT_WATERMARK_PERCENT = 65
     const val HARD_WATERMARK_PERCENT = 80

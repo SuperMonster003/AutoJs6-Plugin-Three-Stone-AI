@@ -15,7 +15,9 @@ P6 (live dictation through 3-Macaw Speech's session): `macaw` probes the real 3-
 through the phone's speaker (media volume raised to --min-volume percent only when lower, restored),
 `live-permission` needs 3-Macaw Speech's microphone permission revoked (--revoke-macaw-microphone
 does it) and the maintainer to allow it in the dialog, `live-busy` needs another app's resident
-listener (3-Stove Agent) holding 3-Macaw Speech's microphone.
+listener holding 3-Macaw Speech's microphone with a foreground session (3-Stove Agent 1.4.x, or 3-Macaw
+Speech 1.5.x); 3-Stove Agent 1.5.0+ with 3-Macaw Speech 1.6.0+ yields the microphone, so the case is
+skipped with otherListenerYielded in its receipt.
 
 P6-3 (the voice conversation on that session): `live-conversation` runs the voice conversation cases with a fake
 session source; on request `conversation-local-live` talks ten rounds with the device's own LiteRT model through the
@@ -23,10 +25,13 @@ real session, the phone playing the first sentence of en.wav through its speaker
 --min-volume percent only while it plays), the replies read at the phone's own volume.
 
 P6-3b (3-stone-voice-1c, A1): `conversation-local-summary` talks rounds of three with the device's own LiteRT model,
-with the default settings (output tokens unlimited, so the session is rebuilt every round), and idles between them
-until a local context summary has taken the engine and finished; the recognizer is the scripted fake and a silent
-engine reads the replies, so it makes no sound. It is skipped on a phone without a ready local model. The engine
-handover between the chat and the script provider (D227) needs AutoJs6 and runs with device_engine_handover.py.
+with a maximum output of 4096 tokens (the budget "unlimited" had before D230, so the session is rebuilt every round),
+and idles between them until a local context summary has taken the engine and finished; `conversation-local-memory`
+(Q95 / D230) talks six rounds with a fact said in round 1 and asked in rounds 3 and 6, idling after rounds 3 and 6,
+and records first-sound times, session rebuilds, summaries and the PSS of both processes; --maximum-output-tokens 4096
+repeats it with the budget from before D230. In both the recognizer is the scripted fake and a silent engine reads the
+replies, so they make no sound; they are skipped on a phone without a ready local model. The engine handover between
+the chat and the script provider (D227) needs AutoJs6 and runs with device_engine_handover.py.
 """
 
 import argparse
@@ -57,6 +62,7 @@ CLASSES = {
     "live-conversation": PACKAGE + ".speech.SpeechLiveConversationDeviceTest",
     "conversation-local-live": PACKAGE + ".speech.SpeechConversationRealDeviceTest#localTargetTenRoundsThroughTheSession",
     "conversation-local-summary": PACKAGE + ".speech.SpeechConversationRealDeviceTest#localTargetRoundsAcrossASummary",
+    "conversation-local-memory": PACKAGE + ".speech.SpeechConversationRealDeviceTest#localTargetRemembersAFactAcrossRounds",
 }
 MACAW_PACKAGE = "io.github.supermonster003.autojs6.plugin.three.macaw.speech"
 # These play sound through the speaker at the device's media volume: never on adjacent phones at once.
@@ -67,7 +73,7 @@ MANUAL = {
     "manual-conversation": "long press the microphone, talk a few rounds, then cancel the recognizer",
     "manual-assistant": "hold the power button, speak, then tap \"3-Stone AI\"",
     "live-permission": "allow 3-Macaw Speech to use the microphone in the dialog that opens",
-    "live-busy": "keep 3-Stove Agent's resident listener on during the run",
+    "live-busy": "keep 3-Stove Agent's resident listener on during the run (1.4.x, or 3-Macaw Speech 1.5.x)",
 }
 CLASSES.update({
     "manual-dictation": PACKAGE + ".speech.SpeechManualDeviceTest#dictateOnce",
@@ -82,6 +88,7 @@ ARGUMENTS = {
     "conversation-local-live": ["-e", "acoustic", "true"],
     "live-permission": ["-e", "permission", "true"],
     "live-busy": ["-e", "busy", "true"],
+    "conversation-local-memory": ["-e", "contextMemory", "true"],
 }
 
 
@@ -124,6 +131,9 @@ def main():
     parser.add_argument("--target-model", help="real-target conversations: the exact model ID to use")
     parser.add_argument("--list-targets", action="store_true",
                         help="real-target conversations: only list the ready targets (model and provider)")
+    parser.add_argument("--maximum-output-tokens", type=int,
+                        help="conversation-local-memory: a configured maximum output (default: unlimited); "
+                             "4096 gives the budget unlimited had before D230")
     parser.add_argument("--min-volume", type=int, default=70,
                         help="live-acoustic, conversation-local-live: lowest media volume in percent while the test "
                              "audio plays (raised only when lower, then restored)")
@@ -189,6 +199,8 @@ def main():
             if args.list_targets:
                 extra += ["-e", "listTargets", "true"]
             extra += ARGUMENTS.get(name, [])
+            if name == "conversation-local-memory" and args.maximum_output_tokens:
+                extra += ["-e", "maximumOutputTokens", str(args.maximum_output_tokens)]
             if name in ("live-acoustic", "conversation-local-live"):
                 extra += ["-e", "minVolume", str(args.min_volume)]
             if name == "live-permission" and args.revoke_macaw_microphone:

@@ -7,6 +7,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiExecution
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiTarget
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiTargetCapabilities
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiTargetCredentialMode
+import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiTargetIds
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiTargetLimits
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiTargetLocality
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.GenerationMessage
@@ -14,6 +15,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.backend.GenerationL
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.GenerationRequest
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.GenerationRole
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.GenerationStatistics
+import io.github.supermonster003.autojs6.plugin.threestoneai.backend.LiteRtLmEngineFactory
 import org.autojs.plugin.ai.common.api.AiErrorCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -316,6 +318,22 @@ class PersistentSessionContextTest {
         )
     }
 
+    @Test
+    fun aLocalTargetWithoutAnOutputLimitContinuesItsSession() {
+        // Before D230 the 4096-token window minus the 4096 default reserve left one input token,
+        // so a script session on a local model without maxTokens failed its first turn.
+        val context = context()
+        val local = localTarget()
+
+        val first = context.prepareFirst(request(prompt = "my name is Lin"), local)
+        context.complete(first, "hello Lin", statistics(120L))
+        val next = context.prepareNext(request(prompt = "what is my name?"), local)
+
+        assertEquals(PersistentBackendTurnMode.INITIAL, first.mode)
+        assertEquals(PersistentBackendTurnMode.CONTINUE, next.mode)
+        assertEquals(2_744L, next.budget.effectiveInputTokens)
+    }
+
     private fun initializedContext(): PersistentSessionContext = context().also { value ->
         completeFirst(value, prompt = "first", answer = "answer")
     }
@@ -399,6 +417,17 @@ class PersistentSessionContextTest {
         ),
         executionProfiles = listOf(AiExecutionProfile("cpu", available = true)),
     )
+
+    private fun localTarget() = target().let { remote ->
+        remote.copy(
+            targetId = AiTargetIds.local(remote.modelId),
+            profileId = null,
+            locality = AiTargetLocality.LOCAL,
+            credentialMode = AiTargetCredentialMode.NONE,
+            declaredHttpsOrigins = emptyList(),
+            limits = remote.limits.copy(maximumContextTokens = LiteRtLmEngineFactory.MAXIMUM_CONTEXT_TOKENS),
+        )
+    }
 
     private class FakePersistentBackendSession(
         override val target: AiTarget,

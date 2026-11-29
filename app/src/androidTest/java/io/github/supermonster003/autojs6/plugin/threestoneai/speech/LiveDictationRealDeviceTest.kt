@@ -35,8 +35,11 @@ import java.util.concurrent.CopyOnWriteArrayList
  *   delay of the first partial, the CER of each sentence and the number of finals. Never stores the text.
  * - [deniedMicrophoneOpensMacawsDialog]: 3-Macaw Speech's microphone permission was revoked; the press must open its
  *   permission screen, where the maintainer allows it; the next press dictates.
- * - [busyMicrophoneFallsBackToTheSheet]: another app (3-Stove Agent's resident listener) holds 3-Macaw Speech's
- *   microphone; the press must end with SESSION_BUSY and open the recognizer sheet (answered by a monitor here).
+ * - [busyMicrophoneFallsBackToTheSheet]: another app holds 3-Macaw Speech's microphone with a foreground session
+ *   (3-Stove Agent 1.4.x's resident listener, or any resident listener with 3-Macaw Speech 1.5.x); the press must end
+ *   with SESSION_BUSY and open the recognizer sheet (answered by a monitor here). 3-Stove Agent 1.5.0+ listens through
+ *   a background session of 3-Macaw Speech 1.6.0+, which gives the microphone to the press: the case then records
+ *   `otherListenerYielded` and is skipped, since nothing is busy (the yield itself is 3-Stove Agent's joint check).
  */
 class LiveDictationRealDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -144,12 +147,23 @@ class LiveDictationRealDeviceTest {
             val monitor = Instrumentation.ActivityMonitor(filter, Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true)
             instrumentation.addMonitor(monitor)
             try {
+                observe(scenario)
                 var sheetsBefore = 0
                 scenario.onActivity { activity ->
                     sheetsBefore = activity.dictationRequestCount
                     mic(activity).performClick()
                 }
-                waitUntil("SESSION_BUSY opens the sheet", 15_000L) { monitor.hits == 1 }
+                waitUntil("SESSION_BUSY opens the sheet, or the other listener yields", 15_000L) {
+                    monitor.hits == 1 || events.any { it.first == "ready" }
+                }
+                if (monitor.hits == 0) {
+                    // A background session gave the microphone to this press; end the dictation and skip.
+                    scenario.onActivity { activity -> mic(activity).performClick() }
+                    waitUntil("the session ends", 10_000L) { events.any { it.first == "end" } }
+                    values["otherListenerYielded"] = true
+                    SpeechDeviceReport.receipt("live-busy", values)
+                    assumeTrue("The other app's listener yields (a background session): nothing is busy", false)
+                }
                 scenario.onActivity { activity ->
                     assertEquals(LiveDictationEnd.Failed(SpeechErrorCodes.SESSION_BUSY, heard = false), activity.lastLiveDictationEnd)
                     assertEquals(sheetsBefore + 1, activity.dictationRequestCount)

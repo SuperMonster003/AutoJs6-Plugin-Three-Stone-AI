@@ -65,6 +65,65 @@ class ContextBudgetTest {
     }
 
     @Test
+    fun `unlimited output on the litert window reserves a quarter of it for the reply`() {
+        val budget = ContextBudgetCalculator.calculate(
+            limits(maximumContextTokens = 4_096),
+            applicationInputTokenBudget = ContextPolicy.DEFAULT_INPUT_TOKEN_BUDGET,
+            maximumOutputTokens = null,
+        )
+
+        assertEquals(1_024L, budget.outputReserveTokens)
+        assertEquals(328L, budget.safetyMarginTokens)
+        assertEquals(2_744L, budget.effectiveInputTokens)
+        assertEquals(1_783L, budget.softWatermarkTokens)
+        assertEquals(2_195L, budget.hardWatermarkTokens)
+        assertEquals(2_469L, budget.absoluteProtectionTokens)
+        assertEquals(1_234L, budget.compactionTargetTokens)
+        // A short exchange stays on its session instead of rebuilding every turn (Q95).
+        assertFalse(
+            ContextAccountingPolicy.shouldRotateBackend(
+                ContextAccounting.initial(600L),
+                budget,
+                completedTurnsOnBackend = 3,
+            ),
+        )
+    }
+
+    @Test
+    fun `a configured maximum output keeps its own reserve on the litert window`() {
+        // The value is the user's choice; 4096 gives the budget unlimited output had before D230.
+        val wholeWindow = ContextBudgetCalculator.calculate(
+            limits(maximumContextTokens = 4_096),
+            maximumOutputTokens = 4_096,
+        )
+        val short = ContextBudgetCalculator.calculate(
+            limits(maximumContextTokens = 4_096),
+            maximumOutputTokens = 256,
+        )
+
+        assertEquals(4_096L, wholeWindow.outputReserveTokens)
+        assertEquals(1L, wholeWindow.effectiveInputTokens)
+        assertEquals(256L, short.outputReserveTokens)
+        assertEquals(3_512L, short.effectiveInputTokens)
+    }
+
+    @Test
+    fun `unlimited output keeps the default reserve when a quarter of the window is larger`() {
+        val large = ContextBudgetCalculator.calculate(
+            limits(maximumContextTokens = 200_000),
+            maximumOutputTokens = null,
+        )
+        val capped = ContextBudgetCalculator.calculate(
+            limits(maximumContextTokens = 4_096, maximumOutputTokens = 512),
+            maximumOutputTokens = null,
+        )
+
+        assertEquals(4_096L, large.outputReserveTokens)
+        assertEquals(512L, capped.outputReserveTokens)
+        assertEquals(3_256L, capped.effectiveInputTokens)
+    }
+
+    @Test
     fun `application budget remains the lower cost cap for a large target`() {
         val budget = ContextBudgetCalculator.calculate(
             limits(maximumContextTokens = 200_000),

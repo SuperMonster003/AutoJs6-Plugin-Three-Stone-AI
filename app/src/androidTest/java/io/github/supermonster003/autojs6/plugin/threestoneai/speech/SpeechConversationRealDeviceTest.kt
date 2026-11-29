@@ -1,6 +1,7 @@
 package io.github.supermonster003.autojs6.plugin.threestoneai.speech
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.os.Debug
 import android.os.SystemClock
@@ -15,6 +16,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.ChatMessageRole
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatMessageStatus
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatUiSettingsStore
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatViewTags
+import io.github.supermonster003.autojs6.plugin.threestoneai.ContextBudgetCalculator
 import io.github.supermonster003.autojs6.plugin.threestoneai.ContextPolicy
 import io.github.supermonster003.autojs6.plugin.threestoneai.ThreeStoneAiApplication
 import io.github.supermonster003.autojs6.plugin.threestoneai.VoiceRoundTiming
@@ -180,11 +182,12 @@ class SpeechConversationRealDeviceTest {
             ChatTestEnvironment(scripted = false).use { environment ->
                 val target = readyTarget(environment, AiTargetLocality.LOCAL, "local-summary") ?: return@use
                 val store = ChatUiSettingsStore(environment.context)
-                // The hand test's settings (defaults): output tokens unlimited, so a local session is rebuilt every
-                // round (Q95) and a summary may start after any idle pause; the questions ask for short answers.
+                // A maximum output of 4096 tokens leaves one input token on the 4096-token local window (what
+                // "unlimited" gave before D230, the hand test's settings), so the session is rebuilt every round and
+                // a summary is due after any idle pause; with D230's "unlimited" short rounds rarely need one.
                 store.save(
                     store.load().copy(
-                        maximumOutputTokens = null,
+                        maximumOutputTokens = WHOLE_WINDOW_OUTPUT_TOKENS,
                         contextTokenBudget = ContextPolicy.DEFAULT_INPUT_TOKEN_BUDGET,
                     ),
                 )
@@ -251,7 +254,7 @@ class SpeechConversationRealDeviceTest {
                         "target" to target.locality.name,
                         "model" to target.modelId,
                         "contextTokenBudget" to ContextPolicy.DEFAULT_INPUT_TOKEN_BUDGET,
-                        "maximumOutputTokens" to "unlimited",
+                        "maximumOutputTokens" to WHOLE_WINDOW_OUTPUT_TOKENS,
                         "rounds" to rounds.size,
                         "completeReplies" to replies.count { it.status == ChatMessageStatus.COMPLETE && it.text.isNotBlank() },
                         "replacedSessions" to counts.replacedSessions.get() - replacedBefore,
@@ -279,6 +282,160 @@ class SpeechConversationRealDeviceTest {
         } finally {
             FakeSpeechEngine.uninstall()
         }
+    }
+
+    /**
+     * Q95 / D230: six voice rounds with the device's own model, a fact said in round 1 and asked in rounds 3 and 6, an
+     * idle pause after rounds 3 and 6 (long enough for a local summary to start, D223). `maximumOutputTokens` is
+     * "unlimited" (the default setting) or a number; 4096 gives the budget that "unlimited" had before D230, so one
+     * build compares both. Fake recognizer, silent reading; the receipt keeps timings, counts, memory and whether a
+     * reply named the fact, no conversation text. Run by `device_speech_check.py --only conversation-local-memory`.
+     */
+    @Test
+    fun localTargetRemembersAFactAcrossRounds() {
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue("Run by device_speech_check.py --only conversation-local-memory", arguments.getString("contextMemory") == "true")
+        val maximumOutputTokens = arguments.getString("maximumOutputTokens")?.toIntOrNull()
+        FakeSpeechEngine.install()
+        FakeSpeechEngine.utteranceMillis = 40L
+        try {
+            ChatTestEnvironment(scripted = false).use { environment ->
+                val target = readyTarget(environment, AiTargetLocality.LOCAL, "local-memory") ?: return@use
+                val store = ChatUiSettingsStore(environment.context)
+                store.save(
+                    store.load().copy(
+                        maximumOutputTokens = maximumOutputTokens,
+                        contextTokenBudget = ContextPolicy.DEFAULT_INPUT_TOKEN_BUDGET,
+                    ),
+                )
+                val budget = ContextBudgetCalculator.calculate(
+                    target.limits,
+                    ContextPolicy.DEFAULT_INPUT_TOKEN_BUDGET,
+                    maximumOutputTokens,
+                )
+                val counts = ChatGenerationCoordinator.get(environment.context).engineHandoffCountsForTest
+                val replacedBefore = counts.replacedSessions.get()
+                val startedBefore = counts.summariesStarted.get()
+                val completedBefore = counts.summariesCompleted.get()
+                val failedBefore = counts.summariesFailed.get()
+                val yieldedBefore = counts.summariesYielded.get()
+                val values = linkedMapOf<String, Any?>(
+                    "target" to target.locality.name,
+                    "model" to target.modelId,
+                    "maximumOutputTokens" to (maximumOutputTokens?.toString() ?: "unlimited"),
+                    "effectiveInputTokens" to budget.effectiveInputTokens,
+                    "hardWatermarkTokens" to budget.hardWatermarkTokens,
+                )
+                var peakMainPss = pssMb()
+                var sampledAt = 0L
+                val summaryMillis = mutableListOf<Long>()
+                ActivityScenario.launch<ChatActivity>(Intent(environment.context, ChatActivity::class.java)).use { scenario ->
+                    waitUntil("the local target is selected", timeoutMillis = 30_000L) {
+                        var selected = false
+                        scenario.onActivity { activity -> selected = activity.useTargetForTest(target.targetId) }
+                        selected
+                    }
+                    poll(15_000L) {
+                        var settled = false
+                        scenario.onActivity { activity -> settled = activity.appearanceSettledForTest }
+                        settled
+                    }
+                    MEMORY_QUESTIONS.chunked(SEGMENT_ROUNDS).forEachIndexed { segment, questions ->
+                        environment.script(*(questions.map { Activity.RESULT_OK to it } + (Activity.RESULT_CANCELED to "")).toTypedArray())
+                        scenario.onActivity { activity -> assertTrue(mic(activity).performLongClick()) }
+                        waitUntil("segment ${segment + 1} finishes", timeoutMillis = 10 * 60_000L) {
+                            val now = SystemClock.uptimeMillis()
+                            if (now - sampledAt >= PSS_SAMPLE_MILLIS) {
+                                sampledAt = now
+                                peakMainPss = maxOf(peakMainPss, pssMb())
+                            }
+                            var ended = false
+                            scenario.onActivity { activity ->
+                                ended = activity.currentVoicePhase == VoicePhase.IDLE && !activity.dictationPending
+                            }
+                            ended
+                        }
+                        var exit: String? = null
+                        var roundsSoFar = 0
+                        scenario.onActivity { activity ->
+                            exit = activity.lastVoiceExit
+                            roundsSoFar = activity.voiceRounds.size
+                        }
+                        values["segment${segment + 1}Exit"] = exit
+                        values["segment${segment + 1}Rounds"] = roundsSoFar
+                        values["segment${segment + 1}MainPssMb"] = pssMb()
+                        values["segment${segment + 1}ProviderPssMb"] = providerPssMb(environment)
+                        // Idle like a pause in a real conversation; a due local summary starts after the idle wait.
+                        val startedSoFar = counts.summariesStarted.get()
+                        val started = poll(ChatGenerationCoordinator.LOCAL_SUMMARY_IDLE_MILLIS + 10_000L) {
+                            counts.summariesStarted.get() > startedSoFar
+                        }
+                        if (started) {
+                            val startedAt = SystemClock.elapsedRealtime()
+                            val finishedSoFar = counts.summariesCompleted.get() + counts.summariesFailed.get()
+                            // Gemma 4 E4B takes several minutes per summary attempt and may need two.
+                            waitUntil("the local summary finishes", timeoutMillis = 12 * 60_000L) {
+                                val now = SystemClock.uptimeMillis()
+                                if (now - sampledAt >= PSS_SAMPLE_MILLIS) {
+                                    sampledAt = now
+                                    peakMainPss = maxOf(peakMainPss, pssMb())
+                                }
+                                counts.summariesCompleted.get() + counts.summariesFailed.get() > finishedSoFar
+                            }
+                            summaryMillis += SystemClock.elapsedRealtime() - startedAt
+                        }
+                    }
+                    var rounds = emptyList<VoiceRoundTiming>()
+                    var replies = emptyList<ChatMessage>()
+                    var asked = emptyList<ChatMessage>()
+                    scenario.onActivity { activity ->
+                        rounds = activity.voiceRounds.toList()
+                        replies = activity.messagesForTest.filter { it.role == ChatMessageRole.ASSISTANT }
+                        asked = activity.messagesForTest.filter { it.role == ChatMessageRole.USER }
+                    }
+                    // The scripted questions went out once each and in order (test text only, no reply text).
+                    val askedInOrder = asked.map { it.text.trim() } == MEMORY_QUESTIONS
+                    values["askedInOrder"] = askedInOrder
+                    val recalled = RECALL_ROUNDS.associateWith { round -> replies.getOrNull(round - 1)?.text?.contains(MEMORY_FACT) == true }
+                    values += linkedMapOf(
+                        "rounds" to rounds.size,
+                        "completeReplies" to replies.count { it.status == ChatMessageStatus.COMPLETE && it.text.isNotBlank() },
+                        "recallRound3" to recalled[3],
+                        "recallRound6" to recalled[6],
+                        "replacedSessions" to counts.replacedSessions.get() - replacedBefore,
+                        "summariesStarted" to counts.summariesStarted.get() - startedBefore,
+                        "summariesCompleted" to counts.summariesCompleted.get() - completedBefore,
+                        "summariesFailed" to counts.summariesFailed.get() - failedBefore,
+                        "summariesYielded" to counts.summariesYielded.get() - yieldedBefore,
+                        "summaryMillis" to summaryMillis.joinToString(","),
+                        "peakMainPssMb" to peakMainPss,
+                    )
+                    rounds.forEachIndexed { index, round ->
+                        values["round${index + 1}"] =
+                            "firstSound=${round.firstSoundMillis} round=${round.roundMillis} chars=${round.replyCharacters}"
+                    }
+                    SpeechDeviceReport.receipt("conversation-local-memory", values)
+                    assertTrue("The scripted questions went out once each, in order", askedInOrder)
+                    assertEquals(MEMORY_QUESTIONS.size, rounds.size)
+                    assertEquals(MEMORY_QUESTIONS.size, replies.size)
+                    assertTrue("Every round got a complete reply", replies.all { it.status == ChatMessageStatus.COMPLETE && it.text.isNotBlank() })
+                    if (maximumOutputTokens == null) {
+                        assertTrue("Rounds 3 and 6 named the fact from round 1: $recalled", recalled.values.all { it })
+                        assertEquals("No local summary failed", failedBefore, counts.summariesFailed.get())
+                    }
+                }
+            }
+        } finally {
+            FakeSpeechEngine.uninstall()
+        }
+    }
+
+    /** The PSS in MB of this app's `:provider` process, or null when it is not running. */
+    private fun providerPssMb(environment: ChatTestEnvironment): Long? {
+        val manager = environment.context.getSystemService(ActivityManager::class.java)
+        val provider = manager.runningAppProcesses.orEmpty()
+            .firstOrNull { it.processName == environment.context.packageName + ":provider" } ?: return null
+        return manager.getProcessMemoryInfo(intArrayOf(provider.pid)).firstOrNull()?.totalPss?.let { it / 1024L }
     }
 
     /**
@@ -483,6 +640,19 @@ class SpeechConversationRealDeviceTest {
 
         /** Far below the about 1.5 GB of Gemma 4 E2B, far above what a closed conversation leaves. */
         const val MINIMUM_RELEASED_MB = 500L
+        const val PSS_SAMPLE_MILLIS = 2_000L
+        const val WHOLE_WINDOW_OUTPUT_TOKENS = 4_096
+
+        const val MEMORY_FACT = "豆包"
+        val RECALL_ROUNDS = listOf(3, 6)
+        val MEMORY_QUESTIONS = listOf(
+            "请记住: 我的猫叫豆包. 回答一句话就行.",
+            "一加一等于几?",
+            "我的猫叫什么名字?",
+            "用一句话解释彩虹.",
+            "一周有几天?",
+            "我的猫叫什么名字?",
+        )
 
         val QUESTIONS = listOf(
             "用一句话介绍你自己.",

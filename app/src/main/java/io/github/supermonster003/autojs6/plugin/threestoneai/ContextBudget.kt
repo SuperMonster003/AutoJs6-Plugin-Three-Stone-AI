@@ -37,14 +37,13 @@ internal object ContextBudgetCalculator {
         require(applicationInputTokenBudget > 0)
         require(maximumOutputTokens == null || maximumOutputTokens > 0)
         val applicationBudget = applicationInputTokenBudget.toLong()
-        val configuredOutputReserve = (
-            maximumOutputTokens ?: ContextPolicy.DEFAULT_OUTPUT_TOKEN_RESERVE
-        ).toLong()
+        val targetMaximum = targetLimits.maximumContextTokens?.toLong()
+        val configuredOutputReserve = maximumOutputTokens?.toLong()
+            ?: unlimitedOutputReserve(targetMaximum)
         val outputReserve = targetLimits.maximumOutputTokens
             ?.toLong()
-            ?.let { targetMaximum -> minOf(configuredOutputReserve, targetMaximum) }
+            ?.let { targetMaximumOutput -> minOf(configuredOutputReserve, targetMaximumOutput) }
             ?: configuredOutputReserve
-        val targetMaximum = targetLimits.maximumContextTokens?.toLong()
         val safetyMargin = targetMaximum?.let { maximum ->
             ceilPercentage(maximum, ContextPolicy.SAFETY_MARGIN_PERCENT)
         } ?: 0L
@@ -69,6 +68,18 @@ internal object ContextBudgetCalculator {
                 ContextPolicy.COMPACTION_TARGET_PERCENT,
             ),
         )
+    }
+
+    /**
+     * Without a configured maximum, a known window keeps a quarter of itself for the reply (at
+     * most the default reserve), so a local model's 4,096-token window still carries the recent
+     * conversation (D230). An unknown window has no capacity bound to protect.
+     */
+    private fun unlimitedOutputReserve(targetMaximum: Long?): Long {
+        val default = ContextPolicy.DEFAULT_OUTPUT_TOKEN_RESERVE.toLong()
+        return targetMaximum
+            ?.let { maximum -> minOf(default, maximum * ContextPolicy.UNLIMITED_OUTPUT_RESERVE_PERCENT / 100L) }
+            ?: default
     }
 
     private fun ceilPercentage(value: Long, percent: Int): Long {

@@ -2,7 +2,7 @@
 
 The maintainer's hand test of the voice release candidate (2026-11-28 10:16 - 13:02, XQ-DQ72, debug build vc 385)
 found five problems, F1 - F5. This records how each was traced and verified (roadmap 10.5 P6-3b, decisions D222 - D229,
-pending items Q94 - Q96). Device: XQ-AT72 (QV710AF65F, Android 12 / API 31), Gemma 4 E2B IT downloaded on the device,
+pending items Q94 - Q96, decided 2026-11-29; D230 for Q95). Device: XQ-AT72 (QV710AF65F, Android 12 / API 31), Gemma 4 E2B IT downloaded on the device,
 3-Macaw Speech 1.6.1, AutoJs6 6.8.1. XQ-DQ72 (Gemma 4 E4B) was offline; the checks that need it are listed at the end.
 
 ## A1: "Resource cache already has an active lease" with a local model (F2)
@@ -81,6 +81,49 @@ and the recording checks the starting window. Recipe for the other plugins:
   3-Macaw Speech after a cold start: PREPARING then LISTENING after 1930 ms.
 - Busy microphone in every round (F1): `SpeechLiveConversationDeviceTest#aMicrophoneBusyEveryRoundUsesTheSheetEveryRound`
   (4 sheets, 3 sentences sent). Hand test item 9 keeps its expectation (Q89).
+
+## Q95 / D230: the local context budget when "maximum output tokens" is unlimited (2026-11-29)
+
+Cause: LiteRT-LM's window is 4096 tokens shared by input and output. With "maximum output tokens" unlimited (the
+default), `ContextBudgetCalculator` reserved the default 4096 tokens for the answer, minus the 8% safety margin left
+nothing, and the effective input was clamped to 1 token. Every chat round therefore rebuilt the session with only the
+last two rounds, a summary was due after every pause (D223), and a script's persistent `ai.session` on a local model
+without `maxTokens` failed on its first turn. D230 (Q95 = B, maintainer 2026-11-29 17:47): unlimited output on a target
+with a known window reserves a quarter of it (1024 tokens on the local window, at most the old 4096 default); the
+effective input is 2744 tokens (soft 1783, hard 2195, absolute 2469, compaction target 1234). A configured maximum is
+used as it is, so 4096 gives the old budget: the device comparison uses that in one build for "before".
+
+| Check | Result |
+|---|---|
+| `ContextBudgetTest` (+3: the quarter reserve, configured values unchanged, large windows and target caps) and `PersistentSessionContextTest#aLocalTargetWithoutAnOutputLimitContinuesItsSession` | pass; `:app:testDebugUnitTest` 823 / 0 |
+| `.python/device_script_session_memory.py` (the plugin_instruction `ai.session` example, local E2B, XQ-AT72): build of `5bc7a63` (before D230), no `maxTokens` | 2 / 2 failed on the first turn (`PROVIDER_FAILED` from AutoJs6) |
+| Same with this build and `maxTokens` 4096 | 2 / 2 failed on the first turn (the old budget) |
+| Same with this build, no `maxTokens` | 3 / 3 named the code in the second turn; first turn 1.0 - 1.9 s, second about 1.0 s |
+
+Device comparison: `SpeechConversationRealDeviceTest#localTargetRemembersAFactAcrossRounds`
+(`device_speech_check.py --only conversation-local-memory`, with `--maximum-output-tokens 4096` for "before"; fake
+recognizer, silent reading, no sound). Six rounds: a fact in round 1, asked in rounds 3 and 6, an idle pause of 40 s
+after rounds 3 and 6 (a due local summary starts after 30 s). First sound is the time from the recognized question to
+the first sentence read; the PSS is the chat (main) process after rounds 3 and 6 and the peak; `:provider` was not
+running in either case.
+
+| | XQ-AT72 + E2B, before | XQ-AT72 + E2B, after | XQ-DQ72 + E4B, before | XQ-DQ72 + E4B, after |
+|---|---|---|---|---|
+| Effective input tokens | 1 | 2744 | 1 | 2744 |
+| Session rebuilds in 6 rounds | 4 | 0 | 4 | 0 |
+| Summaries (time) | 2 (180 s, 258 s) | 0 | 2 (14 s, 25 s) | 0 |
+| Fact named in round 3 / round 6 | yes / no | yes / yes | yes / no | yes / yes |
+| First sound, rounds 1 - 6 (ms) | 2618, 1329, 1340, 4010, 1823, 3402 | 2649, 1326, 1343, 2806, 1238, 1325 | 3812, 3669, 3543, 7648, 4917, 6084 | 6360, 2219, 2327, 3478, 2024, 2084 |
+| Main PSS after round 3 / 6, peak (MB) | 2111 / 2351, 3254 | 2113 / 2137, 2136 | 4475 / 4504, 5442 | 4335 / 4300, 4593 |
+
+All 24 rounds got a complete reply. Before D230 the round after each summary was slower (it rebuilds the session that
+the summary had closed to take the engine, D223) and the peak PSS was 0.9 - 1.1 GB higher; after
+D230 the rounds stay on one session and the memory stays flat, so E4B is not closer to `LOW_MEMORY`. The first round of
+the E4B "after" run includes building the XNNPack weight cache after the install (the "before" run came second). In
+the "before" runs the fact had left the last two rounds by round 6 and the summaries kept no memory item for it
+(XQ-AT72 log of the first run: `workingMemoryItems=0 memoryItemsSetAside=3`), so round 6 could not name it. The first E4B run (18:06) sent 10 rounds instead of 6: the test package's
+process was ended between two recognizer requests (E4B holds about 4.3 GB) and the fake recognizer kept its script
+position in memory; it is kept in preferences now and the receipt checks that the questions went out once, in order.
 
 ## Still open (XQ-DQ72)
 

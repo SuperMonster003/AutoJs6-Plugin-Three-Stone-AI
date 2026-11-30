@@ -115,7 +115,7 @@ class SpeechAvailabilityPolicyTest {
 
     @Test
     fun `a usable session dictates live while preferred and keeps the sheet as the fallback`() {
-        val live = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 3, resident = true)
+        val live = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 3, resident = ResidentAvailability.READY)
 
         val on = SpeechAvailabilityPolicy.resolve(everything, preferMacaw = true, macaw = live)
         assertTrue(on.liveDictation)
@@ -145,7 +145,7 @@ class SpeechAvailabilityPolicyTest {
 
     @Test
     fun `live dictation alone shows the microphone and the preference`() {
-        val live = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 1, resident = false)
+        val live = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 1, resident = ResidentAvailability.MACAW_OUTDATED)
 
         val availability = SpeechAvailabilityPolicy.resolve(SpeechDeviceState.NONE, preferMacaw = true, macaw = live)
 

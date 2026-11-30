@@ -2,17 +2,20 @@ package io.github.supermonster003.autojs6.plugin.threestoneai
 
 import android.os.Bundle
 import android.widget.LinearLayout
+import androidx.annotation.VisibleForTesting
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.DictationProvider
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeech
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechAvailability
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechStatus
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudProvider
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentListener
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeechAvailability
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeechAvailabilityPolicy
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeechDeviceProbe
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeechDeviceState
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.SettingRow
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.Ui
+import io.github.supermonster003.autojs6.plugin.threestoneai.ui.hairline
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.settingRow
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.settingsPage
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.switchRow
@@ -20,7 +23,8 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.ui.switchRow
 /**
  * "Voice" settings subpage (roadmap D17, D80); its rows follow what the device offers. The status row tells live
  * dictation by 3-Macaw Speech's session apart from the recognizer sheet, and why live dictation is not available
- * (P6-1); 3-Macaw Speech is probed on every resume and the row updated in place.
+ * (P6-1); 3-Macaw Speech is probed on every resume and the row updated in place. The resident listener's rows follow
+ * (P6-4, [ResidentSettingsSection]); the settings alias for other apps (D31) opens the page there.
  */
 class SpeechSettingsActivity : ConfiguredActivity() {
     private lateinit var chatSettingsStore: ChatUiSettingsStore
@@ -30,11 +34,31 @@ class SpeechSettingsActivity : ConfiguredActivity() {
     private var cancelMacawProbe: (() -> Unit)? = null
     private var statusRow: SettingRow? = null
 
+    @VisibleForTesting
+    internal lateinit var resident: ResidentSettingsSection
+        private set
+
+    override fun hasUnconfirmedDialog(): Boolean = ::resident.isInitialized && resident.dialogShown
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         chatSettingsStore = ChatUiSettingsStore(applicationContext)
         chatSettings = chatSettingsStore.load()
-        setContentView(settingsPage(R.string.app_settings_speech, ::buildContent))
+        resident = ResidentSettingsSection(this)
+        setContentView(settingsPage(R.string.app_settings_speech) { content -> buildContent(content, savedInstanceState) })
+        val focus = intent.getBooleanExtra(EXTRA_FOCUS_RESIDENT, false) ||
+            intent.component?.className == ResidentListener.SETTINGS_ALIAS
+        if (focus && savedInstanceState == null) resident.scrollHere()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        resident.onSaveInstanceState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        if (::resident.isInitialized) resident.onDestroy()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -45,10 +69,14 @@ class SpeechSettingsActivity : ConfiguredActivity() {
             recreate()
             return
         }
+        // An enabled resident listener that stopped starts again on a visible screen (D30).
+        ResidentListener.resume(this)
+        resident.onResume()
         probeMacaw()
     }
 
     override fun onPause() {
+        resident.onPause()
         cancelMacawProbe?.invoke()
         cancelMacawProbe = null
         super.onPause()
@@ -60,6 +88,7 @@ class SpeechSettingsActivity : ConfiguredActivity() {
             cancelMacawProbe = null
             if (isFinishing || isDestroyed) return@probeOnce
             macawAvailability = availability
+            resident.onProbe(availability)
             val state = speechDeviceState ?: return@probeOnce
             statusRow?.summaryView?.text = speechStatusSummary(
                 SpeechAvailabilityPolicy.resolve(state, chatSettings.preferMacawSpeech, availability),
@@ -67,7 +96,7 @@ class SpeechSettingsActivity : ConfiguredActivity() {
         }
     }
 
-    private fun buildContent(content: LinearLayout) {
+    private fun buildContent(content: LinearLayout, savedInstanceState: Bundle?) {
         val speech = SpeechDeviceProbe.probe(this).also { speechDeviceState = it }
         val availability = SpeechAvailabilityPolicy.resolve(speech, chatSettings.preferMacawSpeech, macawAvailability)
         content.addView(switchRow(
@@ -104,6 +133,8 @@ class SpeechSettingsActivity : ConfiguredActivity() {
             row.view.tag = TAG_SPEECH_STATUS
             content.addView(row.view)
         }
+        content.addView(hairline())
+        resident.build(content, savedInstanceState)
     }
 
     private fun speechStatusSummary(availability: SpeechAvailability): String = buildList {
@@ -147,5 +178,8 @@ class SpeechSettingsActivity : ConfiguredActivity() {
         const val TAG_SPEECH_AUTO_READ = "speech-auto-read"
         const val TAG_SPEECH_PREFER_MACAW = "speech-prefer-macaw"
         const val TAG_SPEECH_STATUS = "speech-status"
+
+        /** Opens the page at the resident listener's rows (its notifications). */
+        const val EXTRA_FOCUS_RESIDENT = "focus-resident"
     }
 }

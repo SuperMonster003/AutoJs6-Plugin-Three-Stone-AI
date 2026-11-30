@@ -98,7 +98,7 @@ class SpeechSettingsDeviceTest {
         val state = SpeechDeviceProbe.probe(context)
         val notes = linkedMapOf<String, Any?>()
         MacawSpeechStatus.entries.forEach { status ->
-            val macaw = MacawSpeechAvailability(status, contractVersion = 3, resident = false)
+            val macaw = MacawSpeechAvailability(status, contractVersion = 3, resident = ResidentAvailability.MACAW_OUTDATED)
             MacawSpeechTestHooks.availability = macaw
             val expected = SpeechAvailabilityPolicy.resolve(state, preferMacaw = true, macaw = macaw)
             launch().use { scenario ->

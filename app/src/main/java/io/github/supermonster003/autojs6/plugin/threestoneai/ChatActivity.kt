@@ -89,6 +89,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.speech.LiveVoiceRou
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.LiveVoiceRoundPolicy
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeech
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechConnection
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentListener
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudMenuItem
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudPolicy
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadableReply
@@ -783,6 +784,8 @@ class ChatActivity : ConfiguredActivity() {
         refreshTargetCatalog(importCoordinator.managerState())
         // A recognition model or the microphone permission of 3-Macaw Speech may have changed meanwhile.
         macawSpeech.refresh()
+        // An enabled resident listener resumes on a visible screen only (roadmap D30).
+        ResidentListener.resume(this)
         refreshSpeechAvailability()
         refreshDrawerHistory()
         updateController.checkAutomaticallyIfDue()

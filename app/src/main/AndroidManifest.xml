@@ -7,17 +7,28 @@
     <uses-permission android:name="org.autojs.permission.PLUGIN" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+        Resident listener (roadmap P6-4, D32, D207), off until the user turns it on: its foreground service and
+        notification, "tap to resume" after a reboot, and the optional permission to open the chat over other apps.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!--
         Speech (roadmap D6, D22, D208): a recognition app records and returns text, a text-to-speech
         engine reads replies, and the speech service of 3-Macaw Speech dictates live into the input
-        box. 3-Macaw Speech records in its own process; this app never records audio.
+        box. 3-Macaw Speech records in its own process; this app never records audio. The last action
+        finds the other apps whose resident listener is on (D31).
     -->
     <queries>
         <package android:name="org.autojs.autojs6" />
         <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="org.autojs.plugin.SPEECH" /></intent>
+        <intent><action android:name="org.autojs.plugin.speech.action.RESIDENT_LISTENER" /></intent>
     </queries>
 
     <application
@@ -117,6 +128,16 @@
             android:exported="false"
             android:label="@string/app_settings_speech"
             android:parentActivityName=".AppSettingsActivity" />
+
+        <!--
+            "Open 3-Stone AI settings" of the other resident listeners (roadmap D31): the page itself stays private;
+            this alias opens it at the resident listener's rows.
+        -->
+        <activity-alias
+            android:name=".speech.ResidentListenerSettings"
+            android:exported="true"
+            android:permission="org.autojs.permission.PLUGIN"
+            android:targetActivity=".SpeechSettingsActivity" />
 
         <activity
             android:name=".PrivacySettingsActivity"
@@ -266,6 +287,36 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/share_paths" />
         </provider>
+
+        <!--
+            Resident listener (roadmap P6-4, D28, D31): enabled exactly while the user has it on, which is how
+            3-Stove Agent and 3-Macaw Speech see that this app listens. Exported for that query only and protected by
+            the plugin permission. It holds a background wake session of 3-Macaw Speech, which records.
+        -->
+        <service
+            android:name=".speech.ResidentListenerService"
+            android:enabled="false"
+            android:exported="true"
+            android:foregroundServiceType="specialUse"
+            android:permission="org.autojs.permission.PLUGIN">
+            <intent-filter>
+                <action android:name="org.autojs.plugin.speech.action.RESIDENT_LISTENER" />
+            </intent-filter>
+            <meta-data
+                android:name="org.autojs.plugin.speech.RESIDENT_LISTENER_SETTINGS"
+                android:value="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentListenerSettings" />
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled resident wake word listener: holds the wake session of the 3-Macaw Speech plugin, which records, and starts a voice conversation after the wake word." />
+        </service>
+
+        <!-- Posts "tap to resume" for an enabled resident listener (roadmap D30, D207); starts nothing. -->
+        <receiver android:name=".speech.ResidentResumeReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver android:name=".LauncherIconUpdateReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>

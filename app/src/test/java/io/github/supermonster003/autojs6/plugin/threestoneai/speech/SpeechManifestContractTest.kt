@@ -8,7 +8,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Source-manifest checks for the speech entry points (roadmap D6, D16, D22, D208, 10.6 (c)). */
+/** Source-manifest checks for the speech entry points (roadmap D6, D16, D22, D31, D32, D207, D208, 10.6 (c)). */
 class SpeechManifestContractTest {
     private val manifest: Element by lazy {
         val path = projectRoot().resolve("app/src/main/AndroidManifest.xml")
@@ -19,18 +19,20 @@ class SpeechManifestContractTest {
     }
 
     @Test
-    fun `queries name only the host package and three speech actions`() {
+    fun `queries name only the host package and four speech actions`() {
         val queries = manifest.children("queries").single()
         val packages = queries.children("package").map { it.android("name") }
         val intents = queries.children("intent")
 
         assertEquals(listOf("org.autojs.autojs6"), packages)
         assertEquals(
-            // The third is the speech service of 3-Macaw Speech (roadmap D208), bound with setPackage.
+            // The third is the speech service of 3-Macaw Speech (roadmap D208), bound with setPackage; the fourth finds
+            // the other apps whose resident listener is on (D31).
             listOf(
                 "android.speech.action.RECOGNIZE_SPEECH",
                 "android.intent.action.TTS_SERVICE",
                 "org.autojs.plugin.SPEECH",
+                "org.autojs.plugin.speech.action.RESIDENT_LISTENER",
             ),
             intents.map { intent -> intent.children("action").single().android("name") },
         )
@@ -41,8 +43,8 @@ class SpeechManifestContractTest {
     }
 
     @Test
-    fun `speech adds no permission and never records audio`() {
-        // Live dictation records in 3-Macaw Speech (roadmap D16, D208): still no RECORD_AUDIO here.
+    fun `only the resident listener adds permissions and nothing records audio`() {
+        // 3-Macaw Speech records for live dictation and the wake word (roadmap D16, D208): no RECORD_AUDIO here.
         val permissions = manifest.children("uses-permission").map { it.android("name") }
 
         assertEquals(
@@ -50,10 +52,71 @@ class SpeechManifestContractTest {
                 "org.autojs.permission.PLUGIN",
                 "android.permission.INTERNET",
                 "android.permission.ACCESS_NETWORK_STATE",
+                // The resident listener (D32, D207); the last one is granted in the system settings only.
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+                "android.permission.SYSTEM_ALERT_WINDOW",
             ),
             permissions,
         )
     }
+
+    @Test
+    fun `the resident listener is an exported protected component that is off by default`() {
+        val service = component("service", ".speech.ResidentListenerService")
+
+        // Roadmap D31: the component state is the switch, and the other apps find it by the action.
+        assertEquals("false", service.android("enabled"))
+        assertEquals("true", service.android("exported"))
+        assertEquals("org.autojs.permission.PLUGIN", service.android("permission"))
+        assertEquals("specialUse", service.android("foregroundServiceType"))
+        // Main process, like the chat's generation coordinator (D210).
+        assertEquals(false, service.hasAttributeNS(ANDROID, "process"))
+        val filter = service.children("intent-filter").single()
+        assertEquals(listOf(ResidentListener.ACTION), filter.children("action").map { it.android("name") })
+        assertEquals(listOf("action"), filter.childElements().map(Element::getLocalName))
+        val metaData = service.children("meta-data").single()
+        assertEquals(ResidentListener.META_SETTINGS, metaData.android("name"))
+        assertEquals(ResidentListener.SETTINGS_ALIAS, metaData.android("value"))
+        val subtype = service.children("property").single()
+        assertEquals("android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE", subtype.android("name"))
+        assertEquals(true, subtype.android("value").length > 40)
+    }
+
+    @Test
+    fun `the literal names of the resident listener convention`() {
+        // 3-Stove Agent and 3-Macaw Speech use the same literals (D31).
+        assertEquals("org.autojs.plugin.speech.action.RESIDENT_LISTENER", ResidentListener.ACTION)
+        assertEquals("org.autojs.plugin.speech.RESIDENT_LISTENER_SETTINGS", ResidentListener.META_SETTINGS)
+    }
+
+    @Test
+    fun `the settings alias for the other resident listeners is protected`() {
+        val alias = component("activity-alias", ".speech.ResidentListenerSettings")
+
+        assertEquals("true", alias.android("exported"))
+        assertEquals("org.autojs.permission.PLUGIN", alias.android("permission"))
+        assertEquals(".SpeechSettingsActivity", alias.android("targetActivity"))
+        assertEquals(emptyList<Element>(), alias.children("intent-filter"))
+        // The page itself stays private.
+        assertEquals("false", component("activity", ".SpeechSettingsActivity").android("exported"))
+    }
+
+    @Test
+    fun `the resume receiver only hears the system`() {
+        val receiver = component("receiver", ".speech.ResidentResumeReceiver")
+
+        assertEquals("false", receiver.android("exported"))
+        assertEquals(
+            listOf("android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"),
+            receiver.children("intent-filter").single().children("action").map { it.android("name") },
+        )
+    }
+
+    private fun component(kind: String, name: String): Element =
+        manifest.children("application").single().children(kind).single { it.android("name") == name }
 
     @Test
     fun `the voice command entry is an exported unprotected trampoline`() {

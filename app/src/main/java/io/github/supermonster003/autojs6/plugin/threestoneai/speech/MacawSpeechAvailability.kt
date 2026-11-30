@@ -62,8 +62,8 @@ internal data class MacawSpeechAvailability(
     val status: MacawSpeechStatus,
     /** The agreed contract version (`SpeechContract.negotiate`), 0 when there is none. */
     val contractVersion: Int,
-    /** The resident listener (P6-4) can run: version 3 with `kws` and `speechBackgroundWake`, and a wake model. */
-    val resident: Boolean,
+    /** Whether the resident listener (P6-4) can run, or the first thing it lacks. */
+    val resident: ResidentAvailability,
 ) {
     /**
      * Live dictation in the input box (P6-2) opens a session. Without the microphone permission it still does: the
@@ -73,30 +73,27 @@ internal data class MacawSpeechAvailability(
         get() = status == MacawSpeechStatus.AVAILABLE || status == MacawSpeechStatus.NO_MICROPHONE_PERMISSION
 
     companion object {
-        val NOT_INSTALLED = MacawSpeechAvailability(MacawSpeechStatus.NOT_INSTALLED, contractVersion = 0, resident = false)
+        val NOT_INSTALLED =
+            MacawSpeechAvailability(MacawSpeechStatus.NOT_INSTALLED, contractVersion = 0, ResidentAvailability.MACAW_MISSING)
     }
 }
 
 /** Resolves a [MacawSpeechProbe] (roadmap D203, D208). Pure, for unit tests. */
 internal object MacawSpeechAvailabilityPolicy {
-    /** The features the resident listener needs beside an installed wake model (D210). */
-    val RESIDENT_FEATURES = setOf(SpeechContract.FEATURE_KWS, SpeechContract.FEATURE_BACKGROUND_WAKE)
-
     fun resolve(probe: MacawSpeechProbe): MacawSpeechAvailability {
         if (!probe.installed) return MacawSpeechAvailability.NOT_INSTALLED
-        if (!probe.bound) return MacawSpeechAvailability(MacawSpeechStatus.NOT_BINDABLE, 0, resident = false)
+        if (!probe.bound) {
+            return MacawSpeechAvailability(MacawSpeechStatus.NOT_BINDABLE, 0, ResidentAvailability.MACAW_UNAVAILABLE)
+        }
         val agreed = probe.baseContractVersion?.let { base -> negotiate(base, probe.maxContractVersion) } ?: 0
         // A feature of a later version counts only when that version was agreed (protocol "Contract version 3").
         val features = probe.features.filterTo(mutableSetOf()) { feature ->
             val version = SpeechContract.featureVersion(feature)
             version in 1..agreed
         }
-        if (agreed == 0 || SpeechContract.FEATURE_ASR_STREAMING !in features) {
-            return MacawSpeechAvailability(MacawSpeechStatus.INCOMPATIBLE, agreed, resident = false)
-        }
-        val resident = agreed >= SpeechContract.CALL_VERSION_3 && features.containsAll(RESIDENT_FEATURES) &&
-            probe.wakeModels > 0
+        val resident = ResidentAvailability.of(probe, agreed, features)
         val status = when {
+            agreed == 0 || SpeechContract.FEATURE_ASR_STREAMING !in features -> MacawSpeechStatus.INCOMPATIBLE
             probe.recognitionModels <= 0 -> MacawSpeechStatus.NO_RECOGNITION_MODEL
             !probe.microphoneGranted -> MacawSpeechStatus.NO_MICROPHONE_PERMISSION
             else -> MacawSpeechStatus.AVAILABLE

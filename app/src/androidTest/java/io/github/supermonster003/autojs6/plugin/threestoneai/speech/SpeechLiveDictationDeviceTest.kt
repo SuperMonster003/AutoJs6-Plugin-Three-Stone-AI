@@ -38,7 +38,7 @@ class SpeechLiveDictationDeviceTest {
     @Before
     fun setUp() {
         environment = ChatTestEnvironment(
-            macaw = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 3, resident = true),
+            macaw = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 3, resident = ResidentAvailability.READY),
         )
         source = FakeLiveDictationSource()
         MacawSpeechTestHooks.source = source
@@ -303,7 +303,7 @@ class SpeechLiveDictationDeviceTest {
     @Test
     fun withoutAUsableSessionTheMicrophoneOpensTheSheetAsIn172() {
         MacawSpeechTestHooks.availability =
-            MacawSpeechAvailability(MacawSpeechStatus.NO_RECOGNITION_MODEL, contractVersion = 3, resident = false)
+            MacawSpeechAvailability(MacawSpeechStatus.NO_RECOGNITION_MODEL, contractVersion = 3, resident = ResidentAvailability.MACAW_OUTDATED)
         environment.launchChat().use { scenario ->
             scenario.onActivity { activity -> assertFalse(activity.liveDictationAvailableForTest) }
             setComposer(scenario, "", 0, 0)

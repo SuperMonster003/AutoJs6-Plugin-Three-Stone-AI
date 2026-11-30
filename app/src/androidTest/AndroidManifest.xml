@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- ResidentRecorderActivity records in the test APK's own process; device_resident_check.py grants it there only. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <application>
         <!--
             Fake recognizer for the speech device tests (roadmap 10.5, P5-2). The shell may not toggle components
@@ -24,6 +27,38 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!--
+            Another app's resident listener (roadmap P6-4, D31), off until ResidentListenerDeviceTest turns it on
+            through the switch below; java, because the test APK's own process has no Kotlin runtime.
+        -->
+        <service
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRivalService"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.autojs.plugin.speech.action.RESIDENT_LISTENER" />
+            </intent-filter>
+            <meta-data
+                android:name="org.autojs.plugin.speech.RESIDENT_LISTENER_SETTINGS"
+                android:value="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRivalSettingsActivity" />
+        </service>
+        <receiver
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRivalService$Switch"
+            android:exported="true" />
+        <activity
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRivalSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <!-- Another app that records in front of the listener, started and stopped by ResidentListenerRealDeviceTest. -->
+        <activity
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRecorderActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <receiver
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRecorderActivity$Stop"
+            android:exported="true" />
     </application>
 
 </manifest>

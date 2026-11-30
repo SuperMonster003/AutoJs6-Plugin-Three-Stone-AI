@@ -40,7 +40,7 @@ class MacawSpeechAvailabilityPolicyTest {
 
         assertEquals(MacawSpeechStatus.NOT_INSTALLED, availability.status)
         assertFalse(availability.liveDictation)
-        assertFalse(availability.resident)
+        assertEquals(ResidentAvailability.MACAW_MISSING, availability.resident)
         assertEquals(0, availability.contractVersion)
     }
 
@@ -51,7 +51,7 @@ class MacawSpeechAvailabilityPolicyTest {
 
             assertEquals(failure.name, MacawSpeechStatus.NOT_BINDABLE, availability.status)
             assertFalse(availability.liveDictation)
-            assertFalse(availability.resident)
+            assertEquals(ResidentAvailability.MACAW_UNAVAILABLE, availability.resident)
         }
         // Installed without a successful read defaults to a refused binding.
         assertEquals(
@@ -72,7 +72,7 @@ class MacawSpeechAvailabilityPolicyTest {
 
             assertEquals(probe.toString(), MacawSpeechStatus.INCOMPATIBLE, availability.status)
             assertFalse(availability.liveDictation)
-            assertFalse(availability.resident)
+            assertEquals(ResidentAvailability.MACAW_OUTDATED, availability.resident)
         }
     }
 
@@ -96,7 +96,7 @@ class MacawSpeechAvailabilityPolicyTest {
         assertEquals(MacawSpeechStatus.AVAILABLE, availability.status)
         assertEquals(3, availability.contractVersion)
         assertTrue(availability.liveDictation)
-        assertTrue(availability.resident)
+        assertEquals(ResidentAvailability.READY, availability.resident)
     }
 
     @Test
@@ -105,26 +105,36 @@ class MacawSpeechAvailabilityPolicyTest {
         val v1 = MacawSpeechAvailabilityPolicy.resolve(ready.copy(maxContractVersion = null, features = v1Features))
         assertEquals(1, v1.contractVersion)
         assertTrue(v1.liveDictation)
-        assertFalse(v1.resident)
+        assertEquals(ResidentAvailability.MACAW_OUTDATED, v1.resident)
 
         // Version 2 (1.3.0 - 1.5.x); a version 3 feature it lists does not count below version 3.
         val v2 = MacawSpeechAvailabilityPolicy.resolve(ready.copy(maxContractVersion = 2))
         assertEquals(2, v2.contractVersion)
         assertTrue(v2.liveDictation)
-        assertFalse(v2.resident)
+        assertEquals(ResidentAvailability.MACAW_OUTDATED, v2.resident)
 
         // Version 3 without the features (the P11.1 builds of 1.6.0).
         val v3Bare = MacawSpeechAvailabilityPolicy.resolve(ready.copy(features = v1Features))
         assertEquals(3, v3Bare.contractVersion)
-        assertFalse(v3Bare.resident)
+        assertEquals(ResidentAvailability.MACAW_OUTDATED, v3Bare.resident)
 
-        assertFalse(MacawSpeechAvailabilityPolicy.resolve(ready.copy(wakeModels = 0)).resident)
-        assertFalse(MacawSpeechAvailabilityPolicy.resolve(ready.copy(features = v3Features - SpeechContract.FEATURE_KWS)).resident)
-        assertFalse(
-            MacawSpeechAvailabilityPolicy.resolve(ready.copy(features = v3Features - SpeechContract.FEATURE_BACKGROUND_WAKE)).resident,
-        )
-        // Residing does not depend on the recognition model or the microphone permission of dictation.
-        assertTrue(MacawSpeechAvailabilityPolicy.resolve(ready.copy(microphoneGranted = false)).resident)
+        listOf(SpeechContract.FEATURE_KWS, SpeechContract.FEATURE_BACKGROUND_WAKE).forEach { feature ->
+            val without = MacawSpeechAvailabilityPolicy.resolve(ready.copy(features = v3Features - feature))
+            assertEquals(feature, ResidentAvailability.MACAW_OUTDATED, without.resident)
+        }
+    }
+
+    @Test
+    fun `residing names the first missing piece`() {
+        fun resident(probe: MacawSpeechProbe) = MacawSpeechAvailabilityPolicy.resolve(probe).resident
+
+        val bare = ready.copy(wakeModels = 0, recognitionModels = 0, microphoneGranted = false)
+        assertEquals(ResidentAvailability.NO_WAKE_MODEL, resident(bare))
+        assertEquals(ResidentAvailability.NO_RECOGNITION_MODEL, resident(bare.copy(wakeModels = 1)))
+        assertEquals(ResidentAvailability.MICROPHONE_DENIED, resident(bare.copy(wakeModels = 1, recognitionModels = 1)))
+        assertEquals(ResidentAvailability.READY, resident(ready))
+        // A wake model does not make an older version able to reside.
+        assertEquals(ResidentAvailability.MACAW_OUTDATED, resident(bare.copy(maxContractVersion = 2)))
     }
 
     @Test

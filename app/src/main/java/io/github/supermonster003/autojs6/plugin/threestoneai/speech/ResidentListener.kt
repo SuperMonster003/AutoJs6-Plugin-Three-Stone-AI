@@ -1,0 +1,172 @@
+package io.github.supermonster003.autojs6.plugin.threestoneai.speech
+
+import android.app.ActivityManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.BatteryManager
+import android.os.Build
+import io.github.supermonster003.autojs6.plugin.threestoneai.ThreeStoneAiPlugin
+import java.io.File
+
+/**
+ * Switch of the resident listener (roadmap D28, D31): [ResidentListenerService] is enabled exactly while it is on, with
+ * no separate preference, so that 3-Stove Agent and 3-Macaw Speech see whether 3-Stone AI listens.
+ */
+internal object ResidentListener {
+    /** The action of every app's resident listener component (D31). */
+    const val ACTION = "org.autojs.plugin.speech.action.RESIDENT_LISTENER"
+
+    /** The component's meta-data that names the settings activity the other apps open (D31). */
+    const val META_SETTINGS = "org.autojs.plugin.speech.RESIDENT_LISTENER_SETTINGS"
+
+    /** The exported alias of the voice settings page for the other apps; it opens at the resident listener's rows. */
+    const val SETTINGS_ALIAS = ThreeStoneAiPlugin.PACKAGE_NAME + ".speech.ResidentListenerSettings"
+
+    fun component(context: Context) = ComponentName(context, ResidentListenerService::class.java)
+
+    fun enabled(context: Context): Boolean = context.packageManager.getComponentEnabledSetting(component(context)) ==
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+
+    /** Off restores the Manifest default (disabled). Never kills the app: the service stops itself or is brought down. */
+    fun setEnabled(context: Context, enabled: Boolean) = context.packageManager.setComponentEnabledSetting(
+        component(context),
+        if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+        PackageManager.DONT_KILL_APP,
+    )
+
+    /** Other apps whose resident listener is on: only enabled components answer the query, this package never counts. */
+    fun others(context: Context): List<ResidentListenerApp> = runCatching {
+        val manager = context.packageManager
+        val found = services(manager).map { info ->
+            val service = info.serviceInfo
+            ResidentListenerApp(
+                service.packageName,
+                service.applicationInfo.loadLabel(manager).toString(),
+                service.metaData?.getString(META_SETTINGS),
+            )
+        }
+        ResidentListenerApps.others(found, context.packageName)
+    }.getOrDefault(emptyList())
+
+    private fun services(manager: PackageManager) = if (Build.VERSION.SDK_INT >= 33) {
+        manager.queryIntentServices(Intent(ACTION), PackageManager.ResolveInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+    } else {
+        @Suppress("DEPRECATION")
+        manager.queryIntentServices(Intent(ACTION), PackageManager.GET_META_DATA)
+    }
+
+    /** "Open xxx settings": the activity the other app names, else its launcher entry. */
+    fun openSettings(context: Context, app: ResidentListenerApp): Boolean = listOfNotNull(
+        app.settingsClass?.let { Intent().setComponent(ComponentName(app.packageName, it)) },
+        context.packageManager.getLaunchIntentForPackage(app.packageName),
+    ).any { intent -> runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+
+    /** Starts (or keeps) the service; only from a visible screen, because 3-Macaw Speech needs one to open the microphone. */
+    fun start(context: Context, action: String? = null): Boolean = runCatching {
+        val intent = Intent(context, ResidentListenerService::class.java).setAction(action)
+        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+    }.isSuccess
+
+    /** Turning the switch on starts its listening time (D39) and the service; only from a visible screen. */
+    fun turnOn(context: Context): Boolean {
+        settings(context).update { it.turnedOn(System.currentTimeMillis()) }
+        setEnabled(context, true)
+        return start(context)
+    }
+
+    /**
+     * A screen of this app became visible (D30): an enabled listener without a rival resumes; one whose listening time
+     * ran out while nothing ran is turned off instead (D39).
+     */
+    fun resume(context: Context) {
+        if (!enabled(context)) return
+        when (ResidentResume.of(enabled = true, settings(context).read(), System.currentTimeMillis())) {
+            ResidentResume.TURN_OFF -> turnOff(context)
+            ResidentResume.RESUME -> if (others(context).isEmpty()) start(context)
+            ResidentResume.NOTHING -> Unit
+        }
+    }
+
+    /** The wake words or the sensitivity changed: a running listener reopens its wake session. */
+    fun restart(context: Context) {
+        if (enabled(context)) start(context, ResidentListenerService.ACTION_RESTART)
+    }
+
+    /** The listening time or "only while charging" changed: a running listener follows without reopening its wake session. */
+    fun refresh(context: Context) {
+        if (enabled(context)) start(context)
+    }
+
+    fun turnOff(context: Context) {
+        runCatching { context.stopService(Intent(context, ResidentListenerService::class.java)) }
+        setEnabled(context, false)
+        ResidentNotifications.cancelReminders(context)
+    }
+
+    fun settings(context: Context) = ResidentSettingsFile(File(context.filesDir, ResidentSettingsFile.NAME))
+
+    /** Some systems (HyperOS) restrict new apps in the background and ignore their foreground services without an error. */
+    fun backgroundRestricted(context: Context): Boolean = Build.VERSION.SDK_INT >= 28 &&
+        context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+}
+
+/** "Only while charging" (D39): plugged into any power source, charging or not (battery care may hold the charge). */
+internal object ResidentPower {
+    fun plugged(context: Context): Boolean = runCatching {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+    }.getOrDefault(true)
+}
+
+/**
+ * What the running resident listener shows, for the settings page in the same process; main thread. [state] is null
+ * while the service does not run. [unspellable] is the wake word 3-Macaw Speech refused last, until the wake words change.
+ */
+internal object ResidentMonitor {
+    var state: ResidentState? = null
+        private set
+    var unspellable: String? = null
+        private set
+    private val observers = linkedSetOf<() -> Unit>()
+
+    fun observe(observer: () -> Unit) {
+        observers += observer
+    }
+
+    fun remove(observer: () -> Unit) {
+        observers -= observer
+    }
+
+    fun publish(value: ResidentState?) {
+        if (state == value) return
+        state = value
+        observers.toList().forEach { observer -> observer() }
+    }
+
+    fun refused(keyword: String?) {
+        if (unspellable == keyword) return
+        unspellable = keyword
+        observers.toList().forEach { observer -> observer() }
+    }
+}
+
+/**
+ * What follows a hit (roadmap D211): the wake word, then one dictation round whose text becomes the question. Main
+ * thread. P6-5 routes it to the chat or to a conversation in the service; until then nothing takes the text.
+ */
+internal interface ResidentRoundListener {
+    fun onWake(keyword: String?)
+
+    /** The round's text so far; it replaces the previous one. */
+    fun onPartial(text: String)
+
+    /** The round ended; null without text. */
+    fun onRound(text: String?)
+}
+
+internal object ResidentRounds {
+    var listener: ResidentRoundListener? = null
+}

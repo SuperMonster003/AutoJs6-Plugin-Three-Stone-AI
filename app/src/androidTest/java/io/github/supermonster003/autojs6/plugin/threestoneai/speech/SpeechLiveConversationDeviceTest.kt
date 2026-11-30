@@ -36,7 +36,7 @@ class SpeechLiveConversationDeviceTest : SpeechConversationCases() {
     override val failureMessage = R.string.speech_dictation_failed
 
     override fun createEnvironment() = ChatTestEnvironment(
-        macaw = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 3, resident = true),
+        macaw = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 3, resident = ResidentAvailability.READY),
     ).also { environment ->
         MacawSpeechTestHooks.source = source
         SpeechDeviceProbe.stateOverride = SpeechDeviceState(
@@ -260,7 +260,7 @@ class SpeechLiveConversationDeviceTest : SpeechConversationCases() {
     @Test
     fun withoutAUsableSessionTheConversationListensThroughTheSheet() {
         MacawSpeechTestHooks.availability =
-            MacawSpeechAvailability(MacawSpeechStatus.NO_RECOGNITION_MODEL, contractVersion = 3, resident = false)
+            MacawSpeechAvailability(MacawSpeechStatus.NO_RECOGNITION_MODEL, contractVersion = 3, resident = ResidentAvailability.MACAW_OUTDATED)
         environment.script(Activity.RESULT_OK to "sheet one", Activity.RESULT_CANCELED to "")
         environment.launchChat().use { scenario ->
             scenario.onActivity { activity -> assertFalse(activity.liveDictationAvailableForTest) }

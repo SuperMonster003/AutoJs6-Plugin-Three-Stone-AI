@@ -60,7 +60,7 @@ class MacawSpeechDeviceTest {
                 "status" to availability.status.name,
                 "contractVersion" to availability.contractVersion,
                 "liveDictation" to availability.liveDictation,
-                "resident" to availability.resident,
+                "resident" to availability.resident.name,
             ),
         )
     }
@@ -169,7 +169,7 @@ class MacawSpeechDeviceTest {
                 mapOf(
                     "macawVersion" to version(MacawSpeech.PACKAGE),
                     "contractVersion" to probed.contractVersion,
-                    "resident" to probed.resident,
+                    "resident" to probed.resident.name,
                     "readyMillis" to readyMillis,
                     "stopMillis" to stopMillis,
                     "openCancel" to "pass",

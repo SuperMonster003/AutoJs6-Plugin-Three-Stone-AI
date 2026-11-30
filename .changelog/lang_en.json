@@ -6,7 +6,7 @@
   "changelog_label_dependency": "Dependency",
   "$data": {
     "v1.9.0": {
-      "released_date": "2026/11/28",
+      "released_date": "2026/11/30",
       "feature": [
         "With 3-Macaw Speech installed, tapping the microphone dictates live into the input box instead of opening a recognizer screen: text that is not final yet is gray, each sentence becomes final after a pause and listening goes on, so you can say several sentences in a row; it ends when you tap the microphone again (it is a stop button meanwhile), after 15 seconds without speech or after 5 minutes. Leaving the chat, sending or switching conversations ends dictation, and the text already shown stays in the input box",
         "With 3-Macaw Speech installed, the voice conversation started by a long press on the microphone no longer opens a recognizer screen either: what you say appears in gray at the end of the input box, each sentence is sent when you finish it, and listening resumes after the answer has been read; it ends after 8 seconds without speech, with the exit button on the status bar or when you leave the chat, and tapping the microphone while it listens sends what you have said at once"
@@ -21,7 +21,7 @@
         "Opening the keyboard while the chat was at its end covered the newest messages, and the chat stopped following the reply being generated (in a voice conversation with the keyboard open this happened every round, and the messages only came into view once the keyboard was closed). When the keyboard opens or the input box grows, a chat at its end now moves up with it and keeps following the reply; a chat scrolled back to its history stays where it is, and so does every chat while \"Follow streaming output automatically\" is off"
       ],
       "improvement": [
-        "When the microphone is in use by another app (for example the resident listener of 3-Stove Agent) or 3-Macaw Speech has no recognition model downloaded yet, that one dictation or conversation round opens its recognition sheet instead (the sheet pauses the other app's listening and guides you through downloading a model); without the microphone permission, 3-Macaw Speech's permission screen opens. Settings > Voice shows whether live dictation in the input box works and why not. Without 3-Macaw Speech, or with \"Prefer 3-Macaw Speech\" off, everything works as before"
+        "When the microphone is in use by another app (for example the resident listener of 3-Stove Agent versions before 1.5.0) or 3-Macaw Speech has no recognition model downloaded yet, that one dictation or conversation round opens its recognition sheet instead (the sheet pauses the other app's listening and guides you through downloading a model); without the microphone permission, 3-Macaw Speech's permission screen opens. Settings > Voice shows whether live dictation in the input box works and why not. Without 3-Macaw Speech, or with \"Prefer 3-Macaw Speech\" off, everything works as before"
       ],
       "dependency": [
         "Added the AutoJs6 speech plugin interface speech-api, contract v3 (live dictation and voice conversation in the input box)"

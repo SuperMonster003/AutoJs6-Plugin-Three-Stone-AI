@@ -128,6 +128,10 @@ internal object ResidentPower {
 internal object ResidentMonitor {
     var state: ResidentState? = null
         private set
+
+    /** Why the last sentence after a wake word was not answered (P6-5). */
+    var note: WakeNote? = null
+        private set
     var unspellable: String? = null
         private set
     private val observers = linkedSetOf<() -> Unit>()
@@ -140,9 +144,10 @@ internal object ResidentMonitor {
         observers -= observer
     }
 
-    fun publish(value: ResidentState?) {
-        if (state == value) return
+    fun publish(value: ResidentState?, note: WakeNote?) {
+        if (state == value && this.note == note) return
         state = value
+        this.note = note
         observers.toList().forEach { observer -> observer() }
     }
 
@@ -155,7 +160,7 @@ internal object ResidentMonitor {
 
 /**
  * What follows a hit (roadmap D211): the wake word, then one dictation round whose text becomes the question. Main
- * thread. P6-5 routes it to the chat or to a conversation in the service; until then nothing takes the text.
+ * thread. [WakeConversation] takes it to the chat or answers it in the service.
  */
 internal interface ResidentRoundListener {
     fun onWake(keyword: String?)
@@ -167,6 +172,7 @@ internal interface ResidentRoundListener {
     fun onRound(text: String?)
 }
 
+/** Instrumentation only: takes the hits instead of the service's [WakeConversation]. */
 internal object ResidentRounds {
     var listener: ResidentRoundListener? = null
 }

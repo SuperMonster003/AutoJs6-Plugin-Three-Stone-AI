@@ -221,6 +221,13 @@ internal class ChatGenerationCoordinator internal constructor(
     private val clock: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
     interface Observer {
+        /**
+         * Whether this is a chat screen. The resident listener's conversation (roadmap D213) is not: it holds no
+         * conversation, a screen replaces it, and what is written meanwhile counts as changed for the next screen.
+         */
+        val screen: Boolean
+            get() = true
+
         /** Newly generated text of [generation], delivered at most every 32 ms. */
         fun onDelta(generation: ChatGenerationSnapshot, delta: String)
 
@@ -233,6 +240,15 @@ internal class ChatGenerationCoordinator internal constructor(
         fun onCompleted(generation: ChatGenerationSnapshot, completion: ChatGenerationCompletion)
 
         fun onFailed(generation: ChatGenerationSnapshot, failureText: String)
+
+        /**
+         * A reply whose conversation this observer does not hold ended and was written to the history: [completion],
+         * or null when it failed. A stopped reply is not reported.
+         */
+        fun onEndedOutside(generation: ChatGenerationSnapshot, completion: ChatGenerationCompletion?) {}
+
+        /** Another observer took this one's place. */
+        fun onReplaced() {}
 
         /** The active generation, its target or the backend's context telemetry changed. */
         fun onStateChanged(active: ChatGenerationSnapshot?)
@@ -350,9 +366,11 @@ internal class ChatGenerationCoordinator internal constructor(
 
     /** Attaches [value] as the only observer and returns the reply in progress. */
     fun attach(value: Observer): ChatGenerationAttachment {
+        val replaced = observer?.takeIf { previous -> previous !== value }
         observer = value
         val changed = changedWhileDetached.toSet()
-        changedWhileDetached.clear()
+        if (value.screen) changedWhileDetached.clear()
+        replaced?.onReplaced()
         val current = active ?: return ChatGenerationAttachment(null, changed)
         val output = synchronized(deltaLock) {
             // The snapshot carries all text so far; later deltas continue after it.
@@ -365,6 +383,22 @@ internal class ChatGenerationCoordinator internal constructor(
 
     fun detach(value: Observer) {
         if (observer === value) observer = null
+    }
+
+    /** A chat screen is attached; it alone writes the conversation it shows. */
+    val screenAttached: Boolean
+        get() = observer?.screen == true
+
+    /** A reply is being generated or a summary is made, so the on-device engine may be in use (Q101). */
+    val isBusy: Boolean
+        get() = active != null || activeSummaryTask != null
+
+    /** Called when [isBusy] may have changed; set by the resident listener's service (Q101). */
+    var onBusyChanged: (() -> Unit)? = null
+
+    /** [conversationId] was written to the history by someone other than a chat screen; the next screen reads it again. */
+    fun markChangedOutside(conversationId: String) {
+        if (!screenAttached) changedWhileDetached += conversationId
     }
 
     /** The reply being generated for [conversationId], whether or not a screen is attached. */
@@ -483,6 +517,7 @@ internal class ChatGenerationCoordinator internal constructor(
         activeSummaryConversationId = null
         activeSummarySourceHash = null
         activeSummaryLocal = false
+        onBusyChanged?.invoke()
     }
 
     fun resetSummaryFailure() {
@@ -490,18 +525,18 @@ internal class ChatGenerationCoordinator internal constructor(
     }
 
     /**
-     * Another process of the app is about to load an on-device engine (D227): an idle local chat
-     * session and a local summary give theirs back, while a local reply in progress keeps it. The
-     * next local turn loads the engine again and rebuilds its session from the transcript.
+     * Another process of the app is about to load an on-device engine (D227), or nothing used it for a while ([reason],
+     * Q101): an idle local chat session and a local summary give theirs back, while a local reply in progress keeps it.
+     * The next local turn loads the engine again and rebuilds its session from the transcript.
      * Must run on the main thread like every public method. Returns whether a session or summary was released.
      */
-    fun releaseIdleLocalEngine(): Boolean {
+    fun releaseIdleLocalEngine(reason: String = REASON_ANOTHER_PROCESS): Boolean {
         var released = false
         // A summary waiting for the chat to stay idle would load the engine again behind the other
         // process's back; it is planned again after the next turn.
         nextSummaryDeferral()
         if (activeSummaryLocal) {
-            logger.debug("Context summary yields to another process conversation=$activeSummaryConversationId")
+            logger.debug("Context summary yields reason=$reason conversation=$activeSummaryConversationId")
             engineHandoffCountsForTest.summariesYielded.incrementAndGet()
             cancelSummaryCheckpoint()
             released = true
@@ -510,8 +545,10 @@ internal class ChatGenerationCoordinator internal constructor(
             val idleLocal = synchronized(backendLock) {
                 activeBackendAiTarget?.locality == AiTargetLocality.LOCAL
             }
-            if (idleLocal && closeBackend(reason = "engine-requested-elsewhere")) {
-                engineHandoffCountsForTest.releasedForAnotherProcess.incrementAndGet()
+            if (idleLocal && closeBackend(reason)) {
+                if (reason == REASON_ANOTHER_PROCESS) {
+                    engineHandoffCountsForTest.releasedForAnotherProcess.incrementAndGet()
+                }
                 released = true
             }
         }
@@ -1098,6 +1135,7 @@ internal class ChatGenerationCoordinator internal constructor(
                     reasoning = completion.reasoning,
                 )
             }
+            observer?.onEndedOutside(snapshot, completion)
         }
         notifyState()
         maybeScheduleSummaryCheckpoint(current.conversationId, current.settings)
@@ -1131,6 +1169,7 @@ internal class ChatGenerationCoordinator internal constructor(
                     reasoning = output.reasoning,
                 )
             }
+            observer?.onEndedOutside(snapshot, completion = null)
         }
         notifyState()
     }
@@ -1160,7 +1199,7 @@ internal class ChatGenerationCoordinator internal constructor(
             .onFailure { error -> logger.error("Unable to persist detached generation", error) }
             .getOrDefault(false)
         if (persisted) {
-            if (observer == null) changedWhileDetached += conversationId
+            markChangedOutside(conversationId)
             logger.debug("Detached generation persisted conversation=$conversationId message=$messageId")
         }
     }
@@ -1288,6 +1327,7 @@ internal class ChatGenerationCoordinator internal constructor(
         ) { outcome ->
             scheduler.post(0L) { completeSummaryCheckpoint(epoch, conversationId, planKey, plan, outcome) }
         }
+        onBusyChanged?.invoke()
     }
 
     private fun completeSummaryCheckpoint(
@@ -1308,6 +1348,7 @@ internal class ChatGenerationCoordinator internal constructor(
         activeSummaryConversationId = null
         activeSummarySourceHash = null
         activeSummaryLocal = false
+        onBusyChanged?.invoke()
         when (outcome) {
             is SummaryCheckpointOutcome.Failure -> {
                 engineHandoffCountsForTest.summariesFailed.incrementAndGet()
@@ -1355,8 +1396,8 @@ internal class ChatGenerationCoordinator internal constructor(
                     displayed.onContextStateChanged(conversationId, validated)
                 } else {
                     val stored = store.find(conversationId)
-                    if (stored != null && store.update(stored.copy(contextState = validated)) && observer == null) {
-                        changedWhileDetached += conversationId
+                    if (stored != null && store.update(stored.copy(contextState = validated))) {
+                        markChangedOutside(conversationId)
                     }
                 }
                 if (active == null) closeBackend(reason = "summary-checkpoint")
@@ -1416,12 +1457,15 @@ internal class ChatGenerationCoordinator internal constructor(
     private fun notifyState() {
         val current = active
         observer?.onStateChanged(current?.snapshot(currentOutput()))
+        onBusyChanged?.invoke()
     }
 
     private fun isGenerationCurrent(generationId: Long): Boolean = generationEpoch.get() == generationId
 
     companion object {
         const val TAG = "ThreeStoneAiChat"
+        const val REASON_ANOTHER_PROCESS = "engine-requested-elsewhere"
+        const val REASON_RESIDENT_IDLE = "resident-idle"
         const val DELTA_FLUSH_INTERVAL_MILLIS = 32L
         /** How long a local chat stays idle before its summary may take the engine (D223). */
         const val LOCAL_SUMMARY_IDLE_MILLIS = 30_000L

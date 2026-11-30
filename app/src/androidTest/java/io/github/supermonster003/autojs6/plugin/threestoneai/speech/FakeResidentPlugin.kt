@@ -18,6 +18,9 @@ internal class FakeResidentPlugin : ISpeechPlugin.Stub(), ISpeechPlugin by ISpee
     /** One answered `openWakeSession`. */
     class Opened(val options: Bundle, val wake: ISpeechWakeCallback, val listen: ISpeechSessionCallback) {
         val cancels = AtomicInteger()
+
+        /** The `finishRound(discard)` calls; like 3-Macaw Speech, a discarded round ends without its text. */
+        val finishes = CopyOnWriteArrayList<Boolean>()
         val keywords: List<String>
             get() = keywordBundles.map { it.getString(SpeechOptionKeys.KEYWORD).orEmpty() }
         val thresholds: List<Float?>
@@ -27,6 +30,26 @@ internal class FakeResidentPlugin : ISpeechPlugin.Stub(), ISpeechPlugin by ISpee
         private val keywordBundles: List<Bundle>
             @Suppress("DEPRECATION")
             get() = options.getParcelableArrayList<Bundle>(SpeechOptionKeys.KEYWORDS).orEmpty()
+
+        /** A hit; its dictation round begins. */
+        fun hit(keyword: String = "Hey Stone") {
+            wake.onWake(Bundle().apply { putString(SpeechResultKeys.KEYWORD, keyword) })
+            listen.onReady(Bundle())
+        }
+
+        fun partial(text: String) = listen.onPartial(Bundle().apply { putString(SpeechResultKeys.TEXT, text) })
+
+        /** The round ends with [text], or with nothing heard. */
+        fun end(text: String?) {
+            if (text != null) listen.onFinal(Bundle().apply { putString(SpeechResultKeys.TEXT, text) })
+            val reason = if (text != null) SpeechContract.REASON_STOPPED else SpeechContract.REASON_TIMEOUT
+            listen.onEnd(Bundle().apply { putString(SpeechResultKeys.REASON, reason) })
+        }
+
+        fun finish(discard: Boolean) {
+            finishes += discard
+            listen.onEnd(Bundle().apply { putString(SpeechResultKeys.REASON, SpeechContract.REASON_CANCELLED) })
+        }
     }
 
     val sessions = CopyOnWriteArrayList<Opened>()
@@ -69,6 +92,8 @@ internal class FakeResidentPlugin : ISpeechPlugin.Stub(), ISpeechPlugin by ISpee
             override fun cancel() {
                 opened.cancels.incrementAndGet()
             }
+
+            override fun finishRound(discard: Boolean) = opened.finish(discard)
         }
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resident listener checks on one device (roadmap P6-4, D31, D210, D214).
+"""Resident listener checks on one device (roadmap P6-4, P6-5, D31, D210 - D214).
 
 --only listener  ResidentListenerDeviceTest with a scripted 3-Macaw Speech (no sound, no microphone; simulates the power
                  with `dumpsys battery` and always resets it)
@@ -17,11 +17,24 @@
 --only kill      enables the listener, opens the chat, kills the background process with `am kill` (and --force-stop
                  nothing else) and checks that opening the chat resumes it.
 
+--only conversation  ResidentConversationDeviceTest with a scripted 3-Macaw Speech, target and speech engine (no sound)
+--only background, chat, interrupt, echo, ignored
+                 the real 3-Macaw Speech and speech engine with a scripted target (no request leaves the phone), needs --words:
+                 five rounds without a screen (--screen off: behind the lock screen), five rounds in the chat that the wake
+                 word opens, wake words that interrupt the waiting and the reading, twenty answers read at --read-volume
+                 percent that must not interrupt themselves, and answers that say a wake word. Plays sound: ask first.
+--only engine    a model on the phone: the first answer with the engine in memory and after its release (Q101). No sound.
+--only open      enables the listener and leaves the chat; a wake word played by the test APK's own process, without
+                 instrumentation, must open the chat over the launcher (--count times). Nothing is said and sent. Plays
+                 sound: ask first.
+
 --only reboot    enables the listener, opens the chat (unless locked) and reboots the phone; after the user unlocked it (waits up to 15
                  minutes) the resume reminder is there, the listener is not, and opening the chat resumes it. Ask first.
 
 --words DIR plays the files word0-*.wav and word1-*.wav of DIR as the two default wake words (several voices each, in
-turn) instead of a text-to-speech engine of the phone; they are copied into the app's cache and removed again.
+turn) instead of a text-to-speech engine of the phone, and other*-*.wav, if there are any, as the sentences that must not
+wake it; they are copied into the app's cache and removed again. With --words, --only idle plays one wake word after the
+measurement, with the screen still off, and says whether it was heard.
 
 The debug APK must be installed already (--install installs it over the app, data kept); the test APK is installed for
 the run (unless the same one is there already) and uninstalled afterwards, or kept with --keep-test for the next run on a
@@ -41,6 +54,17 @@ from pathlib import Path
 from device_speech_check import MACAW_PACKAGE, PACKAGE, REMOTE, ROOT, RUNNER, apk_from_metadata
 
 CLASS = PACKAGE + ".speech.ResidentListener"
+CONVERSATION = PACKAGE + ".speech.ResidentConversation"
+PLAYER = PACKAGE + ".test/" + PACKAGE + ".speech.ResidentPlayerReceiver"
+# Cases of ResidentConversationRealDeviceTest: the method and the receipt.
+REAL = {
+    "background": ("roundsWithoutAScreen", "resident-background"),
+    "chat": ("roundsInTheChat", "resident-chat"),
+    "interrupt": ("wakeWordsInterrupt", "resident-interrupt"),
+    "echo": ("answersDoNotInterruptThemselves", "resident-echo"),
+    "ignored": ("answersWithTheWakeWordAreNotInterrupted", "resident-ignored"),
+    "engine": ("theFirstAnswerAfterTheEngineWasReleased", "resident-engine"),
+}
 SERVICE = PACKAGE + "/.speech.ResidentListenerService"
 ACTION = "org.autojs.plugin.speech.action.RESIDENT_LISTENER"
 STOVE_PACKAGE = "io.github.supermonster003.autojs6.plugin.three.stove.agent"
@@ -87,6 +111,23 @@ class Device:
         lines = self.shell(f"cmd package query-services --brief -a {ACTION}").splitlines()
         return sorted({line.strip().split("/")[0] for line in lines if "/" in line})
 
+    def monitor(self):
+        """What the running listener says of itself (ResidentListenerService.dump): states and counts, no text."""
+        found = re.search(r"resident (state=.*)", self.shell(f"dumpsys activity service {SERVICE}"))
+        return dict(part.split("=", 1) for part in found.group(1).split()) if found else {}
+
+    def wakes(self):
+        return int(self.monitor().get("wakes", 0))
+
+    def play(self, name, volume):
+        """Plays a pushed file in the test APK's own process; returns when it ended."""
+        return "result=1" in self.shell(f"am broadcast -n {PLAYER} --es file {name} --ei volume {volume}", timeout=60)
+
+    def resumed(self):
+        found = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[:=].*?(\S+/\S+)",
+                          self.shell("dumpsys activity activities"))
+        return found.group(1) if found else "none"
+
     def recording(self):
         """Whether 3-Macaw Speech records right now (its app op is running)."""
         return bool(re.search(r"RECORD_AUDIO.*running", self.shell(f"appops get {MACAW_PACKAGE} RECORD_AUDIO")))
@@ -108,7 +149,11 @@ class Device:
             print("FAIL no test ran: " + " ".join(output.split())[-300:])
         for name, status in results.items():
             print(f"{status} {name}" + (f" ({reasons.get(name, '')})" if status != "PASS" else ""))
-        return bool(results) and all(status in ("PASS", "SKIP") for status in results.values())
+        # A process that dies, or a connection that breaks, leaves the rest of the tests out without a failure.
+        complete = "INSTRUMENTATION_CODE: -1" in output
+        if results and not complete:
+            print("FAIL the run ended early: " + " ".join(output.split())[-300:])
+        return bool(results) and complete and all(status in ("PASS", "SKIP") for status in results.values())
 
     def receipt(self, name):
         text = self.shell(f"cat {REMOTE}/{name}.json")
@@ -201,6 +246,9 @@ def idle(device, options):
         stats = device.shell("dumpsys batterystats --charged " + PACKAGE)
         macaw = device.shell("dumpsys batterystats --charged " + MACAW_PACKAGE)
         level_after = re.search(r"level: (\d+)", device.shell("dumpsys battery")).group(1)
+        wakes_during = device.wakes()
+        # One word after the measurement, with the screen still off.
+        heard = word_heard(device, options) if options.words and not options.baseline else None
     finally:
         recording = device.recording()
         device.shell("dumpsys battery reset")
@@ -208,7 +256,7 @@ def idle(device, options):
         log.terminate()
     log = log.communicate()[0].decode("utf-8", errors="replace")
     print(f"  seconds={seconds} aliveChecks={sum(alive)}/{len(alive)} wakes={log.count('Wake word heard')} "
-          f"recording={recording} level={level_before}->{level_after}")
+          f"recording={recording} level={level_before}->{level_after} wakesDuring={wakes_during} heardAfterwards={heard}")
     for name, package, text in (("stone", PACKAGE, stats), ("macaw", MACAW_PACKAGE, macaw)):
         print(f"  {name}: {battery(device, package, text)}")
     estimate = re.search(r"Capacity: ([\d.]+), Computed drain: ([\d.]+), actual drain: ([\d.-]+)", stats)
@@ -219,7 +267,48 @@ def idle(device, options):
     label = "baseline" if options.baseline else "listening"
     (path / f"batterystats-{label}-stone.txt").write_text(stats, encoding="utf-8")
     (path / f"batterystats-{label}-macaw.txt").write_text(macaw, encoding="utf-8")
-    return options.baseline or all(alive)
+    return options.baseline or (all(alive) and heard is not False)
+
+
+def word_heard(device, options):
+    """Plays the pushed wake words in turn, at most four, until the listener counts a hit."""
+    for attempt in range(4):
+        before = device.wakes()
+        name = device.words[attempt % len(device.words)]
+        if not device.play(name, options.min_volume):
+            return f"{name} could not be played"
+        if wait(lambda: device.wakes() > before, 4):
+            return f"play {attempt + 1}"
+        time.sleep(1)
+    return False
+
+
+def open_case(device, options):
+    """The chat opens over the launcher with nothing but the app's own permissions."""
+    if not device.instrument(CLASS + "RealDeviceTest#enable", residentCase="enable", level=options.level[0]):
+        return False
+    device.wake_screen(True)
+    device.open_chat()
+    if not wait(device.running, 10):
+        print("FAIL the listener did not start with the chat")
+        return False
+    results, opened = [], 0
+    count = min(options.count, 5)
+    for _ in range(count):
+        device.shell("input keyevent KEYCODE_HOME")
+        time.sleep(3)
+        heard = word_heard(device, options)
+        chat = wait(lambda: f"{PACKAGE}/.ChatActivity" in device.resumed(), 6)
+        opened += chat
+        results.append(f"heard={heard} route={device.monitor().get('route')} chat={chat}")
+        # Nobody says anything: the round and the conversation end after 8 s.
+        wait(lambda: device.monitor().get("state") == "WAITING", 15)
+        time.sleep(2)
+    overlay = device.shell(f"appops get {PACKAGE} SYSTEM_ALERT_WINDOW").strip().splitlines()[:1]
+    print(f"  overlay={overlay} opened={opened}/{count}")
+    for result in results:
+        print("  " + result)
+    return opened == count
 
 
 def kill(device, options):
@@ -289,13 +378,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")
-    parser.add_argument("--only", nargs="+", choices=("listener", "pause", "hits", "tune", "recorder", "idle", "kill", "reboot"),
+    parser.add_argument("--only", nargs="+", choices=("listener", "conversation", "pause", "hits", "tune", "recorder", "idle", "kill", "reboot",
+                                                        "open", *REAL),
                         default=["listener"])
     parser.add_argument("--install", action="store_true", help="install the debug APK over the app (data kept)")
     parser.add_argument("--tests", default="", help="listener: comma separated method names")
     parser.add_argument("--level", nargs="+", choices=LEVELS, default=["medium"], help="sensitivity")
     parser.add_argument("--count", type=int, default=20)
     parser.add_argument("--min-volume", type=int, default=70)
+    parser.add_argument("--rounds", type=int, help="background, chat, interrupt, echo, ignored, engine: how many")
+    parser.add_argument("--read-volume", type=int, default=70, help="interrupt, echo, ignored: media volume while reading")
+    parser.add_argument("--screen", choices=("on", "off"), default="off", help="background: the screen")
+    parser.add_argument("--target-model", help="engine: the model's id, else the first one that is ready")
     parser.add_argument("--tts-engine", default=MACAW_PACKAGE)
     parser.add_argument("--rate", default="1.0")
     parser.add_argument("--words", type=Path, help="hits, tune, recorder: a directory of recorded wake words")
@@ -321,10 +415,17 @@ def main():
           f"output={device.output()} listeners={device.listeners() or 'none'}")
     device.shell(f"rm -rf {REMOTE}")
     words = {"words": "pushed"} if options.words else {}
-    for file in sorted(options.words.glob("word[01]-*.wav")) if options.words else ():
+    files = [file for pattern in ("word[01]-*.wav", "other*-*.wav") for file in sorted(options.words.glob(pattern))] \
+        if options.words else []
+    device.words = [file.name for file in files if file.name.startswith("word")]
+    for file in files:
         device.adb("push", file, f"/data/local/tmp/{file.name}")
         device.shell(f"run-as {PACKAGE} sh -c 'mkdir -p cache/resident-words; cat /data/local/tmp/{file.name} "
-                     f"> cache/resident-words/{file.name}'; rm /data/local/tmp/{file.name}")
+                     f"> cache/resident-words/{file.name}'")
+        if file.name in device.words:
+            # For the player in the test APK's own process.
+            device.shell(f"run-as {PACKAGE}.test sh -c 'mkdir -p files; cat /data/local/tmp/{file.name} > files/{file.name}'")
+        device.shell(f"rm /data/local/tmp/{file.name}")
     device.wake_screen(True)
     if device.locked() and not options.baseline and options.only != ["reboot"]:
         print("FAIL the phone is locked: unlock it first")
@@ -339,6 +440,29 @@ def main():
                 tests = [name for name in options.tests.split(",") if name]
                 methods = ",".join(f"{CLASS}DeviceTest#{name}" for name in tests) or CLASS + "DeviceTest"
                 passed &= device.instrument(methods)
+            elif case == "conversation":
+                tests = [name for name in options.tests.split(",") if name]
+                methods = ",".join(f"{CONVERSATION}DeviceTest#{name}" for name in tests) or CONVERSATION + "DeviceTest"
+                passed &= device.instrument(methods)
+            elif case in REAL:
+                if case != "engine" and device.output() != "speaker":
+                    print(f"FAIL the media stream plays on {device.output()}, not the phone's speaker")
+                    passed = False
+                    continue
+                method, receipt = REAL[case]
+                extra = dict(words, residentCase=case, minVolume=options.min_volume, readVolume=options.read_volume)
+                if options.rounds:
+                    extra["count"] = options.rounds
+                if case == "background":
+                    extra["screen"] = options.screen
+                    receipt += "-" + options.screen
+                if options.target_model:
+                    extra["targetModel"] = options.target_model
+                passed &= device.instrument(f"{CONVERSATION}RealDeviceTest#{method}", **extra)
+                print("  " + json.dumps(device.receipt(receipt), ensure_ascii=False))
+                device.wake_screen(True)
+            elif case == "open":
+                passed &= open_case(device, options)
             elif case == "pause":
                 passed &= device.instrument(CLASS + "RealDeviceTest#dictationPausesAndResumes", residentCase="pause")
                 print("  " + json.dumps(device.receipt("resident-pause")))
@@ -375,7 +499,7 @@ def main():
         device.shell(f"run-as {PACKAGE} sh -c 'rm -rf cache/resident-words; rm -f cache/resident-tts-*.wav'")
         if not stored and not options.keep:
             device.shell(f"run-as {PACKAGE} rm -f files/resident-listener.json")
-        if not options.keep and any(case in options.only for case in ("idle", "kill", "reboot")):
+        if not options.keep and any(case in options.only for case in ("idle", "kill", "reboot", "open")):
             device.instrument(CLASS + "RealDeviceTest#disable", residentCase="disable")
         evidence = ROOT / "build/verification/resident" / options.serial
         evidence.mkdir(parents=True, exist_ok=True)

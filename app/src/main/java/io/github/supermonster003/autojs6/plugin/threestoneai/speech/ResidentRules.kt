@@ -216,6 +216,12 @@ internal enum class ResidentState {
     /** After a hit, until its dictation round ends. */
     LISTENING,
 
+    /** A conversation without a screen waits for its reply (P6-5). */
+    THINKING,
+
+    /** A conversation without a screen reads its reply (P6-5). */
+    SPEAKING,
+
     /** Unplugged with "only while charging". */
     PAUSED,
 
@@ -249,6 +255,32 @@ internal class ResidentYield {
 
     fun shown(state: ResidentState): ResidentState =
         if (yielded && state == ResidentState.WAITING) ResidentState.YIELDED else state
+}
+
+/** What the resident listener's notification and settings row show. */
+internal data class ResidentView(
+    val state: ResidentState,
+    val keyword: String,
+    /** When the listening time ends (D39). */
+    val deadline: Long? = null,
+    /** Why the last sentence was not answered (P6-5). */
+    val note: WakeNote? = null,
+    /** The conversation "Open" goes to: the one in progress or the one the next wake word continues. */
+    val conversationId: String? = null,
+) {
+    /** A round, a reply or its reading is in progress: "Stop" ends it instead of turning the listener off. */
+    val conversing: Boolean
+        get() = state == ResidentState.LISTENING || state == ResidentState.THINKING || state == ResidentState.SPEAKING
+
+    companion object {
+        /** The conversation's phase counts before the state of the wake session, which keeps waiting meanwhile (D212). */
+        fun state(session: ResidentState, phase: VoicePhase): ResidentState = when (phase) {
+            VoicePhase.THINKING -> ResidentState.THINKING
+            VoicePhase.SPEAKING -> ResidentState.SPEAKING
+            VoicePhase.LISTENING -> ResidentState.LISTENING
+            VoicePhase.IDLE -> session
+        }
+    }
 }
 
 /** Why a running resident listener stopped; the switch stays on and the next visible start retries. */

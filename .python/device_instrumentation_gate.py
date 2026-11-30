@@ -61,6 +61,7 @@ GATE = [PACKAGE + name for name in (
     ".provider.NativeToolSessionAndroidTest",
     ".provider.OwnedParcelFileDescriptorsAndroidTest",
     ".provider.VisionSessionAndroidTest",
+    ".speech.ResidentConversationDeviceTest",
     ".speech.ResidentListenerDeviceTest",
     ".speech.SpeechConversationDeviceTest",
     ".speech.SpeechDictationDeviceTest",
@@ -82,7 +83,8 @@ LEFT_OUT = {
     "LiteRtRealModelInferenceInstrumentationTest": "real local model, opt-in",
     "SpeechEngineLatencyDeviceTest": "latency measurement that plays sound",
     "SpeechManualDeviceTest": "waits for a person to speak",
-    "ResidentListenerRealDeviceTest": "plays wake words and needs 3-Macaw Speech, see device_resident_check.py",
+    "ResidentConversationRealDeviceTest, ResidentListenerRealDeviceTest":
+        "play wake words and need 3-Macaw Speech, see device_resident_check.py",
     "ReleaseAbiSmokeInstrumentation": "own runner, see device_release_smoke.py",
     "ChatBranchCompatibilityProbe": "probe for device_branch_compat.py",
 }

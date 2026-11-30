@@ -12,6 +12,7 @@
     <string name="resident_blocked">タップして待ち受けを続ける: Android はバックグラウンドでマイクを開き直すことを許可していません</string>
     <string name="resident_charging">充電中のみ待ち受け</string>
     <string name="resident_charging_note">電源を外すと一時停止し, つなぎ直すと再開します</string>
+    <string name="resident_chat_busy">別の応答を生成中のため, 音声での質問を入力欄に入れました</string>
     <string name="resident_checking" tools:ignore="TypographyEllipsis">3-Macaw Speech を確認しています...</string>
     <string name="resident_conflict">%1$s が常時待ち受け中です. 先にそちらでオフにしてください</string>
     <string name="resident_conflict_message">常時待ち受けできるアプリはシステムで 1 つだけです. 先に %1$s をオフにしてから, ここでオンにしてください.</string>
@@ -32,6 +33,11 @@
     <string name="resident_no_recognition_model">先に 3-Macaw Speech で認識モデルをダウンロードしてください</string>
     <string name="resident_no_wake_model">先に 3-Macaw Speech でウェイクワードモデルをダウンロードしてください</string>
     <string name="resident_note">%1$s と言ってから質問を話すと, 3-Stone AI が選択中のモデルに送信し, 回答を読み上げます. 画面の消灯中やロック中も応答するため, 近くにいる人は誰でも質問し, 回答を聞くことができます.</string>
+    <string name="resident_note_busy">別の応答を生成中のため, 今の質問は送信されませんでした</string>
+    <string name="resident_note_failed">応答に失敗しました. 会話を開くと理由を確認できます</string>
+    <string name="resident_note_no_target">選択中のモデルは現在使用できないため, 今の質問は送信されませんでした</string>
+    <string name="resident_note_not_stored">会話を保存できなかったため, 今の質問は送信されませんでした</string>
+    <string name="resident_open">開く</string>
     <string name="resident_open_failed">操作できませんでした. もう一度お試しください</string>
     <string name="resident_open_macaw">3-Macaw Speech を開く</string>
     <string name="resident_open_macaw_note">モデルのダウンロードやマイクの許可はそちらで行います</string>
@@ -48,6 +54,8 @@
     <string name="resident_sensitivity_high">高: 反応しやすい</string>
     <string name="resident_sensitivity_low">低: 誤反応が少ない</string>
     <string name="resident_sensitivity_medium">中</string>
+    <string name="resident_speaking">応答を読み上げ中</string>
+    <string name="resident_stop">停止</string>
     <string name="resident_stopped_busy">3-Macaw Speech のマイクは使用中です</string>
     <string name="resident_stopped_conflict">%1$s が常時待ち受け中です. 先にそちらでオフにしてください.</string>
     <string name="resident_stopped_ended">ウェイクセッションが予期せず終了しました</string>
@@ -59,10 +67,12 @@
     <string name="resident_stopped_retry">次に 3-Stone AI を開いたときに再試行します.</string>
     <string name="resident_stopped_title">常時待ち受けが停止しました</string>
     <string name="resident_stopped_unavailable">3-Macaw Speech を利用できません</string>
+    <string name="resident_thinking" tools:ignore="TypographyEllipsis">考え中...</string>
     <string name="resident_title">常時待ち受け</string>
     <string name="resident_turn_off">オフにする</string>
     <string name="resident_unavailable">3-Macaw Speech に接続できません. AutoJs6 のインストールが必要です</string>
     <string name="resident_until">%1$s に自動でオフ</string>
     <string name="resident_waiting">%1$s と言うと起動します</string>
+    <string name="resident_waiting_public">ウェイクワードを待機中</string>
     <string name="resident_yielded">一時停止中: 別の音声入力がマイクを使用しています; 終わると常時待ち受けを再開します</string>
 </resources>

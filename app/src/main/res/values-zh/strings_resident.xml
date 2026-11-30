@@ -12,6 +12,7 @@
     <string name="resident_blocked">点此继续监听: Android 不允许在后台重新打开麦克风</string>
     <string name="resident_charging">只在充电时监听</string>
     <string name="resident_charging_note">拔掉电源时暂停, 接上后继续</string>
+    <string name="resident_chat_busy">另一条回答还在生成, 语音提问已填入输入框</string>
     <string name="resident_checking" tools:ignore="TypographyEllipsis">正在检查 3-Macaw Speech...</string>
     <string name="resident_conflict">%1$s 正在常驻监听, 需先在其中关闭</string>
     <string name="resident_conflict_message">系统只能支持一个常驻监听应用, 需要先关闭 %1$s 才能开启.</string>
@@ -32,6 +33,11 @@
     <string name="resident_no_recognition_model">请先在 3-Macaw Speech 中下载识别模型</string>
     <string name="resident_no_wake_model">请先在 3-Macaw Speech 中下载唤醒词模型</string>
     <string name="resident_note">说出 %1$s 后接着说问题: 3-Stone AI 把它发给当前选中的模型并朗读回答. 熄屏或锁屏时也会应答, 手机旁的人都能提问并听到回答.</string>
+    <string name="resident_note_busy">另一条回答还在生成, 这一句没有发送</string>
+    <string name="resident_note_failed">回答失败, 打开会话可查看原因</string>
+    <string name="resident_note_no_target">选中的模型现在不可用, 这一句没有发送</string>
+    <string name="resident_note_not_stored">会话保存失败, 这一句没有发送</string>
+    <string name="resident_open">打开</string>
     <string name="resident_open_failed">操作没有成功, 请重试</string>
     <string name="resident_open_macaw">打开 3-Macaw Speech</string>
     <string name="resident_open_macaw_note">在其中下载模型或授予麦克风权限</string>
@@ -48,6 +54,8 @@
     <string name="resident_sensitivity_high">高: 更容易唤醒</string>
     <string name="resident_sensitivity_low">低: 更少误唤醒</string>
     <string name="resident_sensitivity_medium">中</string>
+    <string name="resident_speaking">正在朗读回答</string>
+    <string name="resident_stop">停止</string>
     <string name="resident_stopped_busy">3-Macaw Speech 的麦克风正被占用</string>
     <string name="resident_stopped_conflict">%1$s 正在常驻监听, 请先在其中关闭.</string>
     <string name="resident_stopped_ended">唤醒会话意外结束</string>
@@ -59,10 +67,12 @@
     <string name="resident_stopped_retry">下次打开 3-Stone AI 时会重试.</string>
     <string name="resident_stopped_title">常驻监听已停止</string>
     <string name="resident_stopped_unavailable">3-Macaw Speech 不可用</string>
+    <string name="resident_thinking" tools:ignore="TypographyEllipsis">正在思考...</string>
     <string name="resident_title">常驻监听</string>
     <string name="resident_turn_off">关闭</string>
     <string name="resident_unavailable">无法连接 3-Macaw Speech, 需要已安装 AutoJs6</string>
     <string name="resident_until">%1$s 自动关闭</string>
     <string name="resident_waiting">说出 %1$s 即可唤醒</string>
+    <string name="resident_waiting_public">等待唤醒词</string>
     <string name="resident_yielded">已暂停: 另一个听写正在使用麦克风; 结束后恢复常驻监听</string>
 </resources>

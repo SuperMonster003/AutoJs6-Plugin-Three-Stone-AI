@@ -12,6 +12,7 @@
     <string name="resident_blocked">눌러서 계속 듣기: Android는 백그라운드에서 마이크를 다시 여는 것을 허용하지 않습니다</string>
     <string name="resident_charging">충전 중에만 듣기</string>
     <string name="resident_charging_note">전원을 뽑으면 일시 중지하고 다시 연결하면 계속합니다</string>
+    <string name="resident_chat_busy">다른 응답을 생성하는 중이어서 음성 질문을 입력란에 넣었습니다</string>
     <string name="resident_checking" tools:ignore="TypographyEllipsis">3-Macaw Speech 확인 중...</string>
     <string name="resident_conflict">%1$s 앱이 상시 듣기 중입니다. 먼저 그 앱에서 끄세요</string>
     <string name="resident_conflict_message">시스템은 상시 듣기 앱을 하나만 지원합니다. 먼저 %1$s 앱에서 끈 뒤 여기서 켜세요.</string>
@@ -32,6 +33,11 @@
     <string name="resident_no_recognition_model">먼저 3-Macaw Speech에서 인식 모델을 다운로드하세요</string>
     <string name="resident_no_wake_model">먼저 3-Macaw Speech에서 호출어 모델을 다운로드하세요</string>
     <string name="resident_note">%1$s 라고 말한 뒤 질문을 말하면 3-Stone AI가 선택한 모델로 보내고 답변을 읽어 줍니다. 화면이 꺼져 있거나 잠겨 있을 때도 응답하므로 휴대전화 근처의 누구나 질문하고 답변을 들을 수 있습니다.</string>
+    <string name="resident_note_busy">다른 응답을 생성하는 중이어서 이 질문은 전송되지 않았습니다</string>
+    <string name="resident_note_failed">응답에 실패했습니다. 대화를 열면 이유를 볼 수 있습니다</string>
+    <string name="resident_note_no_target">선택한 모델을 지금 사용할 수 없어 이 질문은 전송되지 않았습니다</string>
+    <string name="resident_note_not_stored">대화를 저장하지 못해 이 질문은 전송되지 않았습니다</string>
+    <string name="resident_open">열기</string>
     <string name="resident_open_failed">작업을 완료하지 못했습니다. 다시 시도하세요</string>
     <string name="resident_open_macaw">3-Macaw Speech 열기</string>
     <string name="resident_open_macaw_note">모델 다운로드나 마이크 허용은 그 앱에서 합니다</string>
@@ -48,6 +54,8 @@
     <string name="resident_sensitivity_high">높음: 더 쉽게 깨어남</string>
     <string name="resident_sensitivity_low">낮음: 잘못 깨어나는 일이 적음</string>
     <string name="resident_sensitivity_medium">보통</string>
+    <string name="resident_speaking">응답을 읽는 중</string>
+    <string name="resident_stop">중지</string>
     <string name="resident_stopped_busy">3-Macaw Speech의 마이크가 사용 중입니다</string>
     <string name="resident_stopped_conflict">%1$s 앱이 상시 듣기 중입니다. 먼저 그 앱에서 끄세요.</string>
     <string name="resident_stopped_ended">호출 세션이 예기치 않게 종료되었습니다</string>
@@ -59,10 +67,12 @@
     <string name="resident_stopped_retry">다음에 3-Stone AI를 열 때 다시 시도합니다.</string>
     <string name="resident_stopped_title">상시 듣기가 중지되었습니다</string>
     <string name="resident_stopped_unavailable">3-Macaw Speech를 사용할 수 없습니다</string>
+    <string name="resident_thinking" tools:ignore="TypographyEllipsis">생각 중...</string>
     <string name="resident_title">상시 듣기</string>
     <string name="resident_turn_off">끄기</string>
     <string name="resident_unavailable">3-Macaw Speech에 연결할 수 없습니다. AutoJs6가 설치되어 있어야 합니다</string>
     <string name="resident_until">%1$s에 자동으로 꺼짐</string>
     <string name="resident_waiting">%1$s 라고 말하면 깨어납니다</string>
+    <string name="resident_waiting_public">호출어를 기다리는 중</string>
     <string name="resident_yielded">일시 중지됨: 다른 받아쓰기가 마이크를 사용 중입니다; 끝나면 상시 듣기를 계속합니다</string>
 </resources>

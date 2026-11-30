@@ -130,7 +130,7 @@ class ResidentListenerRealDeviceTest {
         val count = arguments.getString("count")?.toInt() ?: 20
         val engine = arguments.getString("ttsEngine") ?: MacawSpeech.PACKAGE
         val words = spoken(engine)
-        val others = speak(engine, OTHERS)
+        val others = otherSentences(engine)
         listen(ResidentSettings(sensitivity = level)) {
             val hits = CopyOnWriteArrayList<String>()
             instrumentation.runOnMainSync {
@@ -185,6 +185,7 @@ class ResidentListenerRealDeviceTest {
                     reset(hits)
                 }
                 values["falseWakes"] = "$falseWakes/${others.size}"
+                values["othersFrom"] = if (others.first().name.startsWith("other")) "pushed" else "engine"
             } finally {
                 values["volume"] = speaker.described.substringBefore(" ")
                 instrumentation.runOnMainSync { speaker.close() }
@@ -251,7 +252,7 @@ class ResidentListenerRealDeviceTest {
         val count = arguments.getString("count")?.toInt() ?: 10
         val engine = arguments.getString("ttsEngine") ?: MacawSpeech.PACKAGE
         val words = spoken(engine)
-        val others = speak(engine, OTHERS)
+        val others = otherSentences(engine)
         val values = linkedMapOf<String, Any?>("count" to count, "engine" to engine.substringAfterLast('.'))
         ActivityScenario.launch<SpeechSettingsActivity>(Intent(context, SpeechSettingsActivity::class.java)).use {
             val bound = CountDownLatch(1)
@@ -428,6 +429,11 @@ class ResidentListenerRealDeviceTest {
             pushed.filter { it.name.startsWith("word$index-") }.also { assertTrue("word $index is pushed", it.isNotEmpty()) }
         }
     }
+
+    /** Sentences that must not wake it: pushed recordings when there are some, else [OTHERS] spoken by [engine]. */
+    private fun otherSentences(engine: String): List<File> =
+        File(context.cacheDir, WORDS).listFiles().orEmpty().filter { it.name.startsWith("other") }.sortedBy(File::getName)
+            .takeIf { arguments.getString("words") != null && it.isNotEmpty() } ?: speak(engine, OTHERS)
 
     /** Speaks each text into a file of the cache with [engine]. */
     private fun speak(engine: String, texts: List<String>): List<File> {

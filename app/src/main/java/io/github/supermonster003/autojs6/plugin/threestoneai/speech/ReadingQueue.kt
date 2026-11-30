@@ -4,6 +4,45 @@ package io.github.supermonster003.autojs6.plugin.threestoneai.speech
 internal data class Utterance(val id: String, val text: String)
 
 /**
+ * What a microphone beside this phone hears from a reading: the sentence that sounds and the one that just ended or was
+ * cut off (roadmap D212). [clock] is `elapsedRealtime`.
+ */
+internal class SoundingText(private val clock: () -> Long) {
+    private val queued = HashMap<String, String>()
+    private var current: Utterance? = null
+    private var ended: String? = null
+    private var endedAt = 0L
+
+    fun queued(utterances: List<Utterance>) = utterances.forEach { utterance -> queued[utterance.id] = utterance.text }
+
+    fun started(utteranceId: String) {
+        val text = queued[utteranceId] ?: return
+        current = Utterance(utteranceId, text)
+    }
+
+    fun finished(utteranceId: String) {
+        val text = queued.remove(utteranceId) ?: return
+        ended = text
+        endedAt = clock()
+        if (current?.id == utteranceId) current = null
+    }
+
+    /** The reading stopped; what sounded until now still counts for a moment. */
+    fun stopped() {
+        current?.let { utterance ->
+            ended = utterance.text
+            endedAt = clock()
+        }
+        current = null
+        queued.clear()
+    }
+
+    /** The sentence that sounds and the one that ended within [graceMillis]. */
+    fun texts(graceMillis: Long): List<String> =
+        listOfNotNull(current?.text, ended?.takeIf { clock() - endedAt <= graceMillis })
+}
+
+/**
  * Bookkeeping for the reply being read (roadmap D24). Utterance IDs are
  * `<session>:<messageId>:<sentenceIndex>`; the session number keeps callbacks that arrive after a
  * stop from touching a newer reading of the same message. Reading is over when the input has ended

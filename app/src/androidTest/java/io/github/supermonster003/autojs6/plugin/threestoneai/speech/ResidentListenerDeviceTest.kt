@@ -450,7 +450,7 @@ class ResidentListenerDeviceTest {
 
     @Test
     fun theTurnOffActionTurnsTheSwitchOff() = turnedOn {
-        val action = ResidentNotifications.listening(context, ResidentState.WAITING, "Hey Stone", null).actions.single()
+        val action = ResidentNotifications.listening(context, ResidentView(ResidentState.WAITING, "Hey Stone")).actions.first()
         action.actionIntent.send()
         waitFor("the switch is off") { !ResidentListener.enabled(context) && ResidentMonitor.state == null }
         waitFor("the notification goes") { !shown(ResidentNotifications.LISTENING_ID) }

@@ -176,6 +176,31 @@ class VoiceConversationMachineTest {
     }
 
     @Test
+    fun `a wake word begins a conversation whose round listens already`() {
+        assertEquals(VoiceTransition(LISTENING, listOf(VoiceEffect.StopReading)), next(IDLE, VoiceEvent.Wake))
+        // A reply that is being generated for something else is neither stopped nor sent over.
+        assertEquals(
+            VoiceTransition(LISTENING, listOf(VoiceEffect.StopReading)),
+            VoiceConversationMachine.next(IDLE, VoiceEvent.Wake, VoiceSituation(editing = true, generating = true)),
+        )
+    }
+
+    @Test
+    fun `a wake word interrupts an answer, the sound first`() {
+        listOf(THINKING, SPEAKING).forEach { phase ->
+            assertEquals(
+                VoiceTransition(LISTENING, listOf(VoiceEffect.StopReading, VoiceEffect.StopGeneration)),
+                VoiceConversationMachine.next(phase, VoiceEvent.Wake, VoiceSituation(editing = false, generating = true)),
+            )
+            assertEquals(
+                VoiceTransition(LISTENING, listOf(VoiceEffect.StopReading)),
+                VoiceConversationMachine.next(phase, VoiceEvent.Wake, VoiceSituation(editing = false, generating = false)),
+            )
+        }
+        assertEquals(VoiceTransition(LISTENING), next(LISTENING, VoiceEvent.Wake))
+    }
+
+    @Test
     fun `stale events change nothing`() {
         val events = listOf(
             VoiceEvent.Recognized("late"),

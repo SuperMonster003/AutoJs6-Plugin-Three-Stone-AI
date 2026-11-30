@@ -12,6 +12,7 @@
     <string name="resident_blocked">Tap to continue listening: Android does not allow reopening the microphone in the background</string>
     <string name="resident_charging">Listen only while charging</string>
     <string name="resident_charging_note">Pauses when unplugged and continues when plugged in again</string>
+    <string name="resident_chat_busy">Another reply is still being generated, so the spoken question was put in the input box</string>
     <string name="resident_checking" tools:ignore="TypographyEllipsis">Checking 3-Macaw Speech...</string>
     <string name="resident_conflict">%1$s is already listening resident; turn it off there first</string>
     <string name="resident_conflict_message">The system supports only one app listening resident. Turn off %1$s first, then turn it on here.</string>
@@ -32,6 +33,11 @@
     <string name="resident_no_recognition_model">Download a recognition model in 3-Macaw Speech first</string>
     <string name="resident_no_wake_model">Download the wake word model in 3-Macaw Speech first</string>
     <string name="resident_note">Say %1$s, then your question: 3-Stone AI sends it to the selected model and reads the answer aloud. It also answers while the screen is off or locked, so anyone near the phone can ask and hear the answer.</string>
+    <string name="resident_note_busy">Another reply is still being generated; this was not sent</string>
+    <string name="resident_note_failed">The reply failed; open the conversation to see why</string>
+    <string name="resident_note_no_target">The selected model is not available now; this was not sent</string>
+    <string name="resident_note_not_stored">The conversation could not be saved; this was not sent</string>
+    <string name="resident_open">Open</string>
     <string name="resident_open_failed">This could not be done. Try again</string>
     <string name="resident_open_macaw">Open 3-Macaw Speech</string>
     <string name="resident_open_macaw_note">Download models or allow the microphone there</string>
@@ -48,6 +54,8 @@
     <string name="resident_sensitivity_high">High: wakes more easily</string>
     <string name="resident_sensitivity_low">Low: fewer false wakes</string>
     <string name="resident_sensitivity_medium">Medium</string>
+    <string name="resident_speaking">Reading the answer</string>
+    <string name="resident_stop">Stop</string>
     <string name="resident_stopped_busy">The microphone of 3-Macaw Speech is in use</string>
     <string name="resident_stopped_conflict">%1$s is already listening resident. Turn it off there first.</string>
     <string name="resident_stopped_ended">The wake session ended unexpectedly</string>
@@ -59,10 +67,12 @@
     <string name="resident_stopped_retry">Opening 3-Stone AI tries again.</string>
     <string name="resident_stopped_title">Resident listening stopped</string>
     <string name="resident_stopped_unavailable">3-Macaw Speech is not available</string>
+    <string name="resident_thinking" tools:ignore="TypographyEllipsis">Thinking...</string>
     <string name="resident_title">Resident listening</string>
     <string name="resident_turn_off">Turn off</string>
     <string name="resident_unavailable">Cannot connect to 3-Macaw Speech: AutoJs6 must be installed</string>
     <string name="resident_until">Turns off at %1$s</string>
     <string name="resident_waiting">Say %1$s to wake</string>
+    <string name="resident_waiting_public">Waiting for the wake word</string>
     <string name="resident_yielded">Paused: another dictation is using the microphone; resident listening resumes when it ends</string>
 </resources>

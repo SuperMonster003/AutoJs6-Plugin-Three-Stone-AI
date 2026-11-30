@@ -1,6 +1,8 @@
 package io.github.supermonster003.autojs6.plugin.threestoneai
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import android.os.Handler
 import androidx.annotation.VisibleForTesting
 import io.github.supermonster003.autojs6.plugin.threestoneai.backend.AiBackend
@@ -121,17 +123,27 @@ class ThreeStoneAiApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // The chat and the script provider run in two processes; only one of them holds the model (D227).
-        LocalEngineHandover.register(this, ::releaseLocalEngineForAnotherProcess)
+        LocalEngineHandover.register(this) { releaseIdleLocalEngine(ChatGenerationCoordinator.REASON_ANOTHER_PROCESS) }
+        registerActivityLifecycleCallbacks(startedScreens)
     }
 
-    /** Runs on a worker thread when another process of the app is about to load an on-device engine. */
-    private fun releaseLocalEngineForAnotherProcess(): Boolean {
+    /** Screens of this app between onStart and onStop; a visible one lets the app open another (roadmap D211). */
+    private val startedScreens = StartedScreens()
+
+    internal val screenVisible: Boolean
+        get() = startedScreens.count > 0
+
+    /**
+     * Gives back an on-device engine that nothing uses; on a worker thread. Asked for by another process of the app that
+     * is about to load one (D227) and by the resident listener after five idle minutes (Q101).
+     */
+    internal fun releaseIdleLocalEngine(reason: String): Boolean {
         if (!engineRuntimeDelegate.isInitialized()) return true
         // The chat keeps its local session open between turns; an idle one gives the engine back.
         val chatReleased = CountDownLatch(1)
         Handler(mainLooper).post {
             try {
-                ChatGenerationCoordinator.existing()?.releaseIdleLocalEngine()
+                ChatGenerationCoordinator.existing()?.releaseIdleLocalEngine(reason)
             } finally {
                 chatReleased.countDown()
             }
@@ -164,4 +176,24 @@ class ThreeStoneAiApplication : Application() {
         if (engineRuntimeDelegate.isInitialized()) engineRuntime.close()
         super.onTerminate()
     }
+}
+
+/** Counts the activities between onStart and onStop. */
+private class StartedScreens : Application.ActivityLifecycleCallbacks {
+    var count = 0
+        private set
+
+    override fun onActivityStarted(activity: Activity) {
+        count++
+    }
+
+    override fun onActivityStopped(activity: Activity) {
+        count--
+    }
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+    override fun onActivityDestroyed(activity: Activity) = Unit
 }

@@ -381,6 +381,134 @@ class ChatGenerationCoordinatorTest {
         assertNull(coordinator.activeFor("c2"))
     }
 
+    @Test
+    fun `a conversation without a screen watches the reply that is written to history (P6-5)`() {
+        val coordinator = coordinator()
+        store.put(conversation("c1"))
+        val service = Service()
+        coordinator.markChangedOutside("c1")
+        coordinator.start(request("c1"))
+        coordinator.attach(service)
+        assertFalse(coordinator.screenAttached)
+        val session = backend.sessions.single()
+        session.listener.onTextDelta("Hello")
+        scheduler.runAll()
+        assertEquals(listOf("Hello"), service.texts)
+
+        session.listener.onCompleted(GenerationStatistics(1L, 2L, 3L))
+        scheduler.runAll()
+        assertEquals(listOf("Hello"), service.ended)
+        val stored = store.find("c1")!!.messages.last()
+        assertEquals(ChatMessageStatus.COMPLETE, stored.status)
+        assertEquals("Hello", stored.text)
+        // Attaching the service has not used up what a chat has to read again.
+        val screen = Screen("c1")
+        assertEquals(setOf("c1"), coordinator.attach(screen).changedConversationIds)
+        assertEquals(1, service.replaced)
+        assertTrue(coordinator.screenAttached)
+        // A late detach of the replaced observer leaves the chat attached.
+        coordinator.detach(service)
+        assertTrue(coordinator.screenAttached)
+    }
+
+    @Test
+    fun `a chat that attaches takes a reply over from the conversation without a screen (P6-5)`() {
+        val coordinator = coordinator()
+        store.put(conversation("c1"))
+        val service = Service()
+        coordinator.start(request("c1"))
+        coordinator.attach(service)
+        val session = backend.sessions.single()
+        session.listener.onTextDelta("Hel")
+        scheduler.runAll()
+        val screen = Screen("c1")
+        val attachment = coordinator.attach(screen)
+        assertEquals("Hel", attachment.active?.text)
+        assertEquals(1, service.replaced)
+        session.listener.onTextDelta("lo")
+        session.listener.onCompleted(GenerationStatistics(1L, 2L, 3L))
+        scheduler.runAll()
+        assertEquals("Hello", screen.completions.single().text)
+        assertEquals(listOf("Hel"), service.texts)
+        assertTrue(service.ended.isEmpty())
+        // The same chat attaching again replaces nobody.
+        coordinator.attach(screen)
+        assertEquals(1, service.replaced)
+    }
+
+    @Test
+    fun `a failed reply without a screen is reported without text (P6-5)`() {
+        val coordinator = coordinator()
+        store.put(conversation("c1"))
+        val service = Service()
+        coordinator.start(request("c1"))
+        coordinator.attach(service)
+        backend.sessions.single().listener.onFailed(IllegalStateException("no"), null)
+        scheduler.runAll()
+        assertEquals(listOf<String?>(null), service.ended)
+        assertEquals(ChatMessageStatus.FAILED, store.find("c1")!!.messages.last().status)
+    }
+
+    @Test
+    fun `stopping without a screen stores the stopped reply and reports nothing (P6-5)`() {
+        val coordinator = coordinator()
+        store.put(conversation("c1"))
+        val service = Service()
+        coordinator.start(request("c1"))
+        coordinator.attach(service)
+        backend.sessions.single().listener.onTextDelta("Hel")
+        scheduler.runAll()
+        coordinator.stop("wake-word")
+        scheduler.runAll()
+        assertTrue(service.ended.isEmpty())
+        val stored = store.find("c1")!!.messages.last()
+        assertEquals(ChatMessageStatus.STOPPED, stored.status)
+        assertEquals("Hel", stored.text)
+    }
+
+    @Test
+    fun `busy follows the reply and reports its changes (Q101)`() {
+        val coordinator = coordinator()
+        val busy = ArrayList<Boolean>()
+        coordinator.onBusyChanged = { busy += coordinator.isBusy }
+        assertFalse(coordinator.isBusy)
+        coordinator.start(request("c1"))
+        assertTrue(coordinator.isBusy)
+        assertEquals(true, busy.last())
+        backend.sessions.single().listener.onCompleted(GenerationStatistics(1L, 2L, 3L))
+        scheduler.runAll()
+        assertFalse(coordinator.isBusy)
+        assertEquals(false, busy.last())
+    }
+
+    private class Service : ChatGenerationCoordinator.Observer {
+        val texts = ArrayList<String>()
+        val ended = ArrayList<String?>()
+        var replaced = 0
+        override val screen = false
+
+        override fun onDelta(generation: ChatGenerationSnapshot, delta: String) {
+            texts += generation.text
+        }
+
+        override fun onCompleted(generation: ChatGenerationSnapshot, completion: ChatGenerationCompletion) =
+            error("holds no conversation")
+
+        override fun onFailed(generation: ChatGenerationSnapshot, failureText: String) = error("holds no conversation")
+
+        override fun onEndedOutside(generation: ChatGenerationSnapshot, completion: ChatGenerationCompletion?) {
+            ended += completion?.text
+        }
+
+        override fun onReplaced() {
+            replaced++
+        }
+
+        override fun onStateChanged(active: ChatGenerationSnapshot?) = Unit
+        override fun conversationSnapshot(conversationId: String): ChatConversationSnapshot? = null
+        override fun onContextStateChanged(conversationId: String, state: ConversationContextState) = Unit
+    }
+
     private fun coordinator(
         backendExecutor: ExecutorService = DirectExecutorService(),
         cancelExecutor: Executor? = Executor { command -> command.run() },

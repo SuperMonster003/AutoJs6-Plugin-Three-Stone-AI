@@ -12,6 +12,7 @@
     <string name="resident_blocked">Toca para seguir escuchando: Android no permite volver a abrir el micrófono en segundo plano</string>
     <string name="resident_charging">Escuchar solo mientras se carga</string>
     <string name="resident_charging_note">Se pausa al desconectar el cargador y continúa al volver a conectarlo</string>
+    <string name="resident_chat_busy">Todavía se está generando otra respuesta, así que la pregunta dictada se puso en el cuadro de entrada</string>
     <string name="resident_checking" tools:ignore="TypographyEllipsis">Comprobando 3-Macaw Speech...</string>
     <string name="resident_conflict">%1$s ya está escuchando de forma permanente; desactívalo allí primero</string>
     <string name="resident_conflict_message">El sistema solo admite una aplicación con escucha permanente. Desactiva primero %1$s y luego actívala aquí.</string>
@@ -32,6 +33,11 @@
     <string name="resident_no_recognition_model">Descarga primero un modelo de reconocimiento en 3-Macaw Speech</string>
     <string name="resident_no_wake_model">Descarga primero el modelo de palabras de activación en 3-Macaw Speech</string>
     <string name="resident_note">Di %1$s y luego tu pregunta: 3-Stone AI la envía al modelo seleccionado y lee la respuesta en voz alta. También responde con la pantalla apagada o bloqueada, así que cualquiera que esté cerca del teléfono puede preguntar y oír la respuesta.</string>
+    <string name="resident_note_busy">Todavía se está generando otra respuesta; esta pregunta no se envió</string>
+    <string name="resident_note_failed">La respuesta falló; abre la conversación para ver el motivo</string>
+    <string name="resident_note_no_target">El modelo seleccionado no está disponible ahora; esta pregunta no se envió</string>
+    <string name="resident_note_not_stored">No se pudo guardar la conversación; esta pregunta no se envió</string>
+    <string name="resident_open">Abrir</string>
     <string name="resident_open_failed">No se pudo completar. Inténtalo de nuevo</string>
     <string name="resident_open_macaw">Abrir 3-Macaw Speech</string>
     <string name="resident_open_macaw_note">Allí se descargan los modelos o se permite el micrófono</string>
@@ -48,6 +54,8 @@
     <string name="resident_sensitivity_high">Alta: se activa con más facilidad</string>
     <string name="resident_sensitivity_low">Baja: menos activaciones falsas</string>
     <string name="resident_sensitivity_medium">Media</string>
+    <string name="resident_speaking">Leyendo la respuesta</string>
+    <string name="resident_stop">Detener</string>
     <string name="resident_stopped_busy">El micrófono de 3-Macaw Speech está en uso</string>
     <string name="resident_stopped_conflict">%1$s ya está escuchando de forma permanente. Desactívalo allí primero.</string>
     <string name="resident_stopped_ended">La sesión de activación terminó de forma inesperada</string>
@@ -59,10 +67,12 @@
     <string name="resident_stopped_retry">Se volverá a intentar al abrir 3-Stone AI.</string>
     <string name="resident_stopped_title">La escucha permanente se detuvo</string>
     <string name="resident_stopped_unavailable">3-Macaw Speech no está disponible</string>
+    <string name="resident_thinking" tools:ignore="TypographyEllipsis">Pensando...</string>
     <string name="resident_title">Escucha permanente</string>
     <string name="resident_turn_off">Desactivar</string>
     <string name="resident_unavailable">No se puede conectar con 3-Macaw Speech: AutoJs6 debe estar instalado</string>
     <string name="resident_until">Se desactiva a las %1$s</string>
     <string name="resident_waiting">Di %1$s para activar</string>
+    <string name="resident_waiting_public">Esperando la palabra de activación</string>
     <string name="resident_yielded">En pausa: otro dictado está usando el micrófono; cuando termine, continúa la escucha permanente</string>
 </resources>

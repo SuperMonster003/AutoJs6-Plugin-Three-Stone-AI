@@ -52,6 +52,9 @@ internal class ScriptedAiBackend : AiBackend {
     @Volatile var attachments: AiAttachmentInput? = null
     /** Attachments of each turn: those of the prompt and those replayed with the history. */
     val attachmentTurns: MutableList<AttachmentTurn> = Collections.synchronizedList(ArrayList())
+    /** Sessions the coordinator opened and closed; an idle one is closed to give its engine back (Q101). */
+    @Volatile var sessionsOpened = 0
+    @Volatile var sessionsClosed = 0
     @Volatile var completions = 0
     @Volatile var completedAt = 0L
 
@@ -105,6 +108,7 @@ internal class ScriptedAiBackend : AiBackend {
 
     override fun createSession(request: AiBackendSessionRequest): AiBackendSession {
         require(request.targetId == TARGET_ID)
+        sessionsOpened++
         return Session(target)
     }
 
@@ -163,6 +167,7 @@ internal class ScriptedAiBackend : AiBackend {
 
         override fun close() {
             cancelled = true
+            sessionsClosed++
         }
     }
 

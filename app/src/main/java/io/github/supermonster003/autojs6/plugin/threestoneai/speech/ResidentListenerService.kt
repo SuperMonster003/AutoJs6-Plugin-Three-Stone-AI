@@ -17,6 +17,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import io.github.supermonster003.autojs6.plugin.threestoneai.ChatGenerationCoordinator
+import io.github.supermonster003.autojs6.plugin.threestoneai.ThreeStoneAiApplication
 import io.github.supermonster003.autojs6.plugin.threestoneai.ThreeStoneAiPlugin
 import org.autojs.plugin.speech.api.ISpeechPlugin
 import org.autojs.plugin.speech.api.ISpeechSession
@@ -26,6 +28,8 @@ import org.autojs.plugin.speech.api.SpeechContract
 import org.autojs.plugin.speech.api.SpeechErrorCodes
 import org.autojs.plugin.speech.api.SpeechOptionKeys
 import org.autojs.plugin.speech.api.SpeechResultKeys
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import java.util.concurrent.Executors
 
 /** Instrumentation only: the speech service the resident listener uses instead of binding 3-Macaw Speech. */
@@ -33,6 +37,24 @@ import java.util.concurrent.Executors
 internal object ResidentTestHooks {
     @Volatile
     var plugin: ISpeechPlugin? = null
+
+    /** Whether the phone counts as unlocked and as allowing screens from the background (P6-5), instead of asking it. */
+    @Volatile
+    var unlocked: Boolean? = null
+
+    @Volatile
+    var overlay: Boolean? = null
+
+    /** The idle time after which the on-device engine is released (Q101). */
+    @Volatile
+    var engineIdleMillis: Long? = null
+
+    /** How often an idle engine was released, and whether the last release left none behind (Q101). */
+    @Volatile
+    var engineReleases = 0
+
+    @Volatile
+    var engineReleased: Boolean? = null
 }
 
 /**
@@ -40,8 +62,8 @@ internal object ResidentTestHooks {
  * holds a background wake session of 3-Macaw Speech (contract version 3, 1.6.0 and later). 3-Macaw Speech records;
  * 3-Stone AI never does (D16). Any other dictation (the chat's own, another app's, a script's, 3-Macaw Speech's sheet
  * and assistant) takes the microphone without `SESSION_BUSY`; the session reports paused and, once that dictation ends,
- * resumed, and the notification says so meanwhile. A hit is followed by one dictation round, reported to
- * [ResidentRounds.listener]. The component is exported for the D31 convention only: the other apps query it and never
+ * resumed, and the notification says so meanwhile. A hit is followed by one dictation round, which [WakeConversation]
+ * hands to the chat or answers here (P6-5). The component is exported for the D31 convention only: the other apps query it and never
  * start it, and the Manifest keeps it disabled until the user turns it on.
  *
  * The listening time and "only while charging" (D39): at the deadline the service turns the switch off and goes away
@@ -74,10 +96,26 @@ class ResidentListenerService : Service() {
     private val pauses = ResidentYield()
     private var sessionError: String? = null
     private var stopping = false
+
+    /** The listening time ended during a conversation. */
+    private var expiring = false
     private var lastStartId = 0
 
     /** Between a hit and the end of its dictation round. */
     private var inRound = false
+
+    /** Hits since the service was created, for [dump]. */
+    private var wakes = 0
+    private var keywords = ResidentKeywords.DEFAULT
+    private lateinit var port: ServiceWakePort
+    private lateinit var conversation: WakeConversation
+    private val engineIdle = EngineIdlePolicy(ResidentTestHooks.engineIdleMillis ?: EngineIdlePolicy.IDLE_MILLIS)
+    private val engineCheck = Runnable { checkEngine() }
+
+    /** What the notification shows, and since when. */
+    private var shown: ResidentView? = null
+    private var shownAt = 0L
+    private val showState = Runnable { showState() }
 
     /** Plugged into power; follows the power broadcasts while the service runs (D39). */
     private var plugged = true
@@ -101,6 +139,16 @@ class ResidentListenerService : Service() {
     override fun onCreate() {
         super.onCreate()
         store = ResidentListener.settings(this)
+        port = ServiceWakePort(
+            service = this,
+            keywords = { keywords },
+            endRound = ::discardRound,
+            notifyState = ::conversationChanged,
+        )
+        conversation = WakeConversation(port, WakeInbox.continuity).also { port.conversation = it }
+        WakeInbox.discardRound = ::discardRound
+        WakeInbox.onChatChanged = ::checkEngine
+        ChatGenerationCoordinator.get(this).onBusyChanged = ::checkEngine
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -119,6 +167,7 @@ class ResidentListenerService : Service() {
                 ResidentNotifications.cancelReminders(this)
                 stop(null)
             }
+            ACTION_STOP_TURN -> if (plugin != null) conversation.stop() else start()
             ACTION_RESTART -> {
                 visible = true
                 if (plugin != null) apply(reopen = true) else start()
@@ -133,7 +182,10 @@ class ResidentListenerService : Service() {
     }
 
     private fun promote(): Boolean = runCatching {
-        val notification = ResidentNotifications.listening(this, pauses.shown(state), keyword, deadline)
+        val view = view()
+        val notification = ResidentNotifications.listening(this, view)
+        shown = view
+        shownAt = SystemClock.elapsedRealtime()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(ResidentNotifications.LISTENING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -218,7 +270,8 @@ class ResidentListenerService : Service() {
         // Wall clock: a timer that slept with the phone fires late, and the next power change or visible screen checks again.
         settings.deadline?.let { main.postDelayed(expiry, (it - now).coerceAtLeast(0)) }
         when (ResidentGate.of(settings, now, plugged)) {
-            ResidentGate.EXPIRED -> expire()
+            // A conversation in progress is not cut off; the rules apply again when it ends.
+            ResidentGate.EXPIRED -> if (conversing()) expiring = true else expire()
             ResidentGate.PAUSED -> pause()
             ResidentGate.LISTEN -> {
                 val idle = session == null && !opening && (state != ResidentState.BLOCKED || visible)
@@ -252,6 +305,52 @@ class ResidentListenerService : Service() {
         endRound(null)
     }
 
+    /** A round or a conversation without a screen is in progress. */
+    private fun conversing() = inRound || conversation.phase != VoicePhase.IDLE
+
+    /** Ends the dictation round after a hit without its text; keyword spotting continues. */
+    private fun discardRound() {
+        if (!inRound) return
+        val current = session ?: return
+        worker.execute { runCatching { current.finishRound(true) } }
+    }
+
+    private fun conversationChanged() {
+        notifyState()
+        checkEngine()
+        if (expiring && !stopping && !conversing()) {
+            expiring = false
+            main.post { apply() }
+        }
+    }
+
+    /**
+     * The engine of an on-device model is given back after five minutes without a visible chat, a reply or a summary
+     * (Q101); the next turn loads it again.
+     */
+    private fun checkEngine() {
+        main.removeCallbacks(engineCheck)
+        if (stopping) return
+        val now = SystemClock.elapsedRealtime()
+        val busy = ChatGenerationCoordinator.get(this).isBusy || conversation.phase != VoicePhase.IDLE
+        engineIdle.update(chatVisible = WakeInbox.chat != null, busy = busy, now = now)
+        val due = engineIdle.dueIn(now) ?: return
+        if (due > 0L) {
+            main.postDelayed(engineCheck, due)
+            return
+        }
+        engineIdle.released()
+        // The speech engine is not needed either until the next reply.
+        conversation.idle()
+        val application = application as ThreeStoneAiApplication
+        Thread({
+            val released = application.releaseIdleLocalEngine(ChatGenerationCoordinator.REASON_RESIDENT_IDLE)
+            Log.i(TAG, "Idle on-device engine released: $released")
+            ResidentTestHooks.engineReleased = released
+            ResidentTestHooks.engineReleases++
+        }, "three-stone-ai-resident-engine").apply { isDaemon = true }.start()
+    }
+
     /** The listening time is over (D39): the switch turns off and the ongoing notification goes; nothing reminds. */
     private fun expire() {
         Log.i(TAG, "Resident listener turned off: the listening time is over")
@@ -268,6 +367,7 @@ class ResidentListenerService : Service() {
         opening = true
         openedInBackground = if (visible) null else SystemClock.elapsedRealtime()
         keyword = settings.keywords.first()
+        keywords = settings.keywords
         sessionError = null
         state = ResidentState.CONNECTING
         notifyState()
@@ -327,26 +427,63 @@ class ResidentListenerService : Service() {
 
     private fun notifyState() {
         if (stopping) return
-        val shown = pauses.shown(state)
-        ResidentNotifications.updateListening(this, shown, keyword, deadline)
-        ResidentMonitor.publish(shown)
+        val view = view()
+        ResidentMonitor.publish(view.state, view.note)
+        main.removeCallbacks(showState)
+        val wait = shownAt + NOTIFY_INTERVAL_MILLIS - SystemClock.elapsedRealtime()
+        if (wait > 0L) main.postDelayed(showState, wait) else showState()
     }
+
+    /** Android drops the updates of a notification beyond five in a second, so the last state must not be one of them. */
+    private fun showState() {
+        if (stopping) return
+        val view = view()
+        if (view == shown) return
+        shown = view
+        shownAt = SystemClock.elapsedRealtime()
+        ResidentNotifications.updateListening(this, view)
+    }
+
+    private fun view() = ResidentView(
+        state = ResidentView.state(pauses.shown(state), conversation.phase),
+        keyword = keyword,
+        deadline = deadline,
+        note = conversation.note,
+        conversationId = conversation.conversationId,
+    )
+
+    /**
+     * `dumpsys activity service`: states and counts for a check without instrumentation, where some phones' logs drop
+     * lines; nothing that was said or answered (D16).
+     */
+    override fun dump(fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
+        writer.println(
+            "resident state=${ResidentMonitor.state} note=${ResidentMonitor.note} wakes=$wakes " +
+                "route=${port.lastRoute} session=${session != null} engineReleases=${ResidentTestHooks.engineReleases}",
+        )
+    }
+
+    private fun rounds(): ResidentRoundListener = ResidentRounds.listener ?: conversation
 
     private fun endRound(text: String?) {
         if (!inRound) return
         inRound = false
-        ResidentRounds.listener?.onRound(text)
+        rounds().onRound(text)
     }
 
     private fun stop(reason: ResidentStop?, detail: String? = null) {
         if (stopping) return
         stopping = true
+        expiring = false
         main.removeCallbacks(expiry)
+        main.removeCallbacks(engineCheck)
+        main.removeCallbacks(showState)
         if (watchingPower) {
             runCatching { unregisterReceiver(power) }
             watchingPower = false
         }
         reason?.let { Log.i(TAG, "Resident listener stopped: $it") }
+        conversation.close()
         dropSession()
         plugin?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
         plugin = null
@@ -354,7 +491,8 @@ class ResidentListenerService : Service() {
         connection = null
         if (reason != null) ResidentNotifications.stopped(this, reason, detail)
         stopForeground(STOP_FOREGROUND_REMOVE)
-        ResidentMonitor.publish(null)
+        ResidentNotifications.cancelListening(this)
+        ResidentMonitor.publish(null, null)
         // With another start on its way the service stays and begins again when it arrives: bringing it down before its
         // startForeground would crash the process, and the chat with it.
         if (!stopSelfResult(lastStartId)) {
@@ -366,6 +504,10 @@ class ResidentListenerService : Service() {
     override fun onDestroy() {
         stop(null)
         stopping = true
+        ResidentNotifications.cancelListening(this)
+        WakeInbox.discardRound = null
+        WakeInbox.onChatChanged = null
+        ChatGenerationCoordinator.get(this).onBusyChanged = null
         worker.shutdown()
         super.onDestroy()
     }
@@ -381,10 +523,11 @@ class ResidentListenerService : Service() {
             val word = hit?.getString(SpeechResultKeys.KEYWORD)
             post {
                 Log.i(TAG, "Wake word heard")
+                wakes++
                 state = ResidentState.LISTENING
-                notifyState()
                 inRound = true
-                ResidentRounds.listener?.onWake(word)
+                rounds().onWake(word)
+                notifyState()
             }
         }
 
@@ -440,7 +583,7 @@ class ResidentListenerService : Service() {
 
         override fun onPartial(result: Bundle?) {
             val text = result?.getString(SpeechResultKeys.TEXT)
-            post { ResidentRounds.listener?.onPartial(ResidentRound.join(finals, text)) }
+            post { rounds().onPartial(ResidentRound.join(finals, text)) }
         }
 
         override fun onFinal(result: Bundle?) {
@@ -463,8 +606,8 @@ class ResidentListenerService : Service() {
                 finals = ""
                 Log.i(TAG, "Round ended: ${reason ?: "unknown"}, ${if (said == null) "without" else "with"} text")
                 state = ResidentState.WAITING
-                notifyState()
                 endRound(said)
+                notifyState()
             }
         }
 
@@ -476,9 +619,14 @@ class ResidentListenerService : Service() {
     companion object {
         private const val TAG = "StoneResidentListener"
 
+        private const val NOTIFY_INTERVAL_MILLIS = 250L
+
         /** 3-Macaw Speech reports a refused or silenced microphone within a few seconds of recording (one second of zeros). */
         private const val BACKGROUND_CHECK_MILLIS = 15_000L
         const val ACTION_TURN_OFF = ThreeStoneAiPlugin.PACKAGE_NAME + ".RESIDENT_TURN_OFF"
         const val ACTION_RESTART = ThreeStoneAiPlugin.PACKAGE_NAME + ".RESIDENT_RESTART"
+
+        /** "Stop" in the notification: ends the round or the reply in progress; the listener goes on (D213). */
+        const val ACTION_STOP_TURN = ThreeStoneAiPlugin.PACKAGE_NAME + ".RESIDENT_STOP_TURN"
     }
 }

@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.util.Locale
 
 /** Why a reading ended before its last sentence. */
@@ -46,6 +47,7 @@ internal class SpeechOutput(
     private val handler = Handler(Looper.getMainLooper())
     private val audioManager = this.context.getSystemService(AudioManager::class.java)
     private val queue = ReadingQueue()
+    private val sounding = SoundingText(SystemClock::elapsedRealtime)
     private val waiting = ArrayList<Utterance>()
     private var engine: SpeechEngine? = null
     private var enginePackage: String? = null
@@ -86,6 +88,7 @@ internal class SpeechOutput(
 
         override fun onUtteranceStarted(utteranceId: String) {
             val messageId = queue.messageId ?: return
+            if (queue.owns(utteranceId)) sounding.started(utteranceId)
             if (!firstUtteranceReported && queue.owns(utteranceId)) {
                 firstUtteranceReported = true
                 listener.onFirstUtteranceStarted(messageId)
@@ -94,11 +97,15 @@ internal class SpeechOutput(
 
         override fun onUtteranceFinished(utteranceId: String) {
             val messageId = queue.messageId ?: return
+            if (queue.owns(utteranceId)) sounding.finished(utteranceId)
             if (queue.completed(utteranceId)) complete(messageId)
         }
     }
 
     val readingMessageId: Long? get() = queue.messageId
+
+    /** The sentence that sounds and the one that ended within [graceMillis] (roadmap D212). */
+    fun sounding(graceMillis: Long): List<String> = sounding.texts(graceMillis)
 
     /**
      * Starts reading [messageId], replacing any current reading. [languages] are tried in order
@@ -125,6 +132,7 @@ internal class SpeechOutput(
 
     fun append(sentences: List<String>) {
         val utterances = queue.enqueue(sentences)
+        sounding.queued(utterances)
         if (engineReady) utterances.forEach(::speak) else waiting += utterances
     }
 
@@ -192,6 +200,7 @@ internal class SpeechOutput(
     /** Ends the current reading without reporting it. */
     private fun silence() {
         if (queue.clear() != null) engine?.stop()
+        sounding.stopped()
         waiting.clear()
         abandonFocus()
     }

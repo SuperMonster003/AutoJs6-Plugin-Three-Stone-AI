@@ -59,6 +59,10 @@
         <receiver
             android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRecorderActivity$Stop"
             android:exported="true" />
+        <!-- Plays a wake word without instrumentation (roadmap P6-5), sent by device_resident_check.py. -->
+        <receiver
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentPlayerReceiver"
+            android:exported="true" />
     </application>
 
 </manifest>

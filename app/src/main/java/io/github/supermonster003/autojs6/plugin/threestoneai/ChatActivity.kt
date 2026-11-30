@@ -111,6 +111,11 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.speech.VoiceStatus
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.VoiceStatusAction
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.VoiceStatusLabel
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.VoiceStatusPolicy
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.WakeChat
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.WakeDestination
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.WakeEcho
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.WakeInbox
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.WakeTurn
 import io.github.supermonster003.autojs6.plugin.threestoneai.voice.VoiceCommand
 import io.github.supermonster003.autojs6.plugin.threestoneai.voice.VoiceCommandDisposition
 import io.github.supermonster003.autojs6.plugin.threestoneai.voice.VoiceCommandInbox
@@ -308,6 +313,21 @@ class ChatActivity : ConfiguredActivity() {
     private lateinit var voiceCommandStore: VoiceCommandStore
     private var voiceCommandCheckPending = false
     private var appearanceSettled = false
+    // A wake word of the resident listener (roadmap P6-5, D211): the round being dictated and its gray text.
+    private var wakeTurn: WakeTurn? = null
+    private var wakeComposer: LiveDictationComposer? = null
+
+    /** The voice conversation began with a wake word, so the next wake word may interrupt it (D206, D212). */
+    private var wakeConversationId: String? = null
+
+    /** A wake word's sentence moves to another conversation, which does not end the conversation it begins. */
+    private var wakeSwitching = false
+    private val wakeChat = object : WakeChat {
+        override fun onWake(turn: WakeTurn): Boolean = acceptWake(turn)
+        override fun onWakeChanged(turn: WakeTurn) {
+            if (wakeTurn === turn) processWake()
+        }
+    }
     private var voiceCommandTurn = false
     private var voiceCommandTurnLanguage: String? = null
 
@@ -562,6 +582,7 @@ class ChatActivity : ConfiguredActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(VoiceCommandInbox.EXTRA_CHECK_INBOX, false)) voiceCommandCheckPending = true
+        if (intent.getBooleanExtra(WakeInbox.EXTRA_CHECK_INBOX, false) && WakeInbox.chat === wakeChat) takeWake()
         val conversationId = intent.getStringExtra(ConversationNavigation.EXTRA_CONVERSATION_ID)
             ?: return
         if (!generationAttached) {
@@ -712,6 +733,8 @@ class ChatActivity : ConfiguredActivity() {
         renderManagerState(importCoordinator.attachManager(managerObserver))
         attachGeneration()
         macawSpeech.connect()
+        WakeInbox.chat = wakeChat
+        takeWake()
     }
 
     private fun attachGeneration() {
@@ -805,15 +828,19 @@ class ChatActivity : ConfiguredActivity() {
     override fun onAppearanceSettled() {
         appearanceSettled = true
         processVoiceCommands()
+        processWake()
     }
 
     override fun onStop() {
+        if (WakeInbox.chat === wakeChat) WakeInbox.chat = null
+        if (isChangingConfigurations) handWakeOver()
         // Leaving the chat stops reading and a voice conversation (roadmap D10, D13); our own
         // recognizer covering the chat is not leaving it.
         if (pendingDictation == null) {
             dispatchVoice(VoiceEvent.LeftChat)
             stopReading()
         }
+        dropWakeTurn()
         // Leaving the chat cancels live dictation; what it wrote stays (roadmap D209, D215).
         cancelLiveDictation()
         macawSpeech.disconnect()
@@ -832,6 +859,7 @@ class ChatActivity : ConfiguredActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         // Before API 28 this runs before onStop: the saved input box must not keep a session's gray partial.
         cancelLiveDictation()
+        if (isChangingConfigurations) handWakeOver() else dropWakeTurn()
         // On API 28+ this runs after onStop, which already persisted; a detached chat must not
         // overwrite a reply the coordinator may write meanwhile.
         persistConversationNow()
@@ -1959,6 +1987,136 @@ class ChatActivity : ConfiguredActivity() {
     private fun renderManagerState(state: ModelManagerState) {
         refreshTargetCatalog(state)
         processVoiceCommands()
+        processWake()
+    }
+
+    /** The resident listener opened this chat for a wake word (roadmap D211), or it was about to when the chat came back. */
+    private fun takeWake() {
+        val turn = WakeInbox.take() ?: return
+        if (acceptWake(turn)) {
+            turn.shown = true
+        } else {
+            turn.cancelled = true
+            if (!turn.ended) WakeInbox.discardRound?.invoke()
+        }
+    }
+
+    /** The chat is being recreated (the AutoJs6 appearance arrived, the screen turned): the next one takes the round. */
+    private fun handWakeOver() {
+        val turn = wakeTurn ?: return
+        wakeTurn = null
+        wakeComposer?.discardPartial()
+        wakeComposer = null
+        turn.shown = false
+        turn.opening = true
+        WakeInbox.waiting = turn
+    }
+
+    /**
+     * Takes a wake word when the chat can listen to its round. While a reply is read, a sentence with a wake word is the
+     * loudspeaker (D212); a voice conversation that began with the microphone button is not interrupted (D206).
+     */
+    private fun acceptWake(turn: WakeTurn): Boolean {
+        if (destroyed || pendingDictation != null || liveRun != null || wakeTurn != null) return false
+        if (WakeEcho.ignores(speechOutput.sounding(WakeEcho.GRACE_MILLIS), ResidentListener.settings(this).read().keywords)) {
+            return false
+        }
+        if (voicePhase != VoicePhase.IDLE && (wakeConversationId == null || voicePhase == VoicePhase.LISTENING)) return false
+        wakeTurn = turn
+        processWake()
+        return true
+    }
+
+    /** Shows the round of a wake word, and sends its sentence once it ended and the targets are known. */
+    private fun processWake() {
+        val turn = wakeTurn ?: return
+        if (destroyed || !::input.isInitialized) return
+        val answering = voicePhase == VoicePhase.THINKING || voicePhase == VoicePhase.SPEAKING
+        // A conversation in progress is interrupted at once; a chat that just opened may still be recreated (D211).
+        if (!answering && !appearanceSettled && voicePhase != VoicePhase.LISTENING) return
+        if (wakeComposer == null) {
+            closeSearch()
+            if (::drawerLayout.isInitialized) drawerLayout.closeDrawer(GravityCompat.START)
+            wakeComposer = LiveDictationComposer(
+                input,
+                appPalette.secondaryText,
+                ChatConversationPolicy.MAXIMUM_INPUT_CHARACTERS,
+                appendOnly = true,
+            )
+            dispatchVoice(VoiceEvent.Wake)
+            renderComposerState()
+        }
+        if (turn.partial.isNotEmpty() && !turn.ended) wakeComposer?.partial(turn.partial)
+        if (turn.ended && targetCatalogAvailability != TargetCatalogAvailability.LOADING) finishWake(turn)
+    }
+
+    /**
+     * The round ended. Its sentence is sent in the conversation the last wake word used, for five minutes after it ended
+     * (D33), else in a new one, and goes on as a voice conversation. While another reply is being generated, or without
+     * a ready target, it stays in the input box and nothing is sent (D213). Without a sentence the chat just stays open.
+     */
+    private fun finishWake(turn: WakeTurn) {
+        val composer = wakeComposer
+        wakeTurn = null
+        wakeComposer = null
+        val text = turn.text?.takeUnless { turn.cancelled }
+        val destination = text?.let {
+            WakeDestination.of(
+                candidate = historyStore.find(WakeInbox.continuity.candidate(android.os.SystemClock.elapsedRealtime())),
+                selected = conversationTarget,
+                catalog = targetCatalog?.takeIf { targetCatalogAvailability == TargetCatalogAvailability.READY },
+            )
+        }
+        if (text == null || destination == null || generationCoordinator.isGenerating) {
+            if (text != null) composer?.partial(text)
+            composer?.commitPartial()
+            renderComposerState()
+            val busy = generationCoordinator.isGenerating
+            dispatchVoice(VoiceEvent.RecognitionNoMatch)
+            if (text != null) {
+                showSnackbar(
+                    drawerLayout,
+                    getString(if (busy) R.string.resident_chat_busy else R.string.speech_voice_command_no_target),
+                    com.google.android.material.snackbar.Snackbar.LENGTH_LONG,
+                )
+            }
+            return
+        }
+        composer?.discardPartial()
+        if (editingMessageId != null) cancelEditing()
+        val draft = input.text.toString()
+        val continued = destination.conversation?.id
+        wakeSwitching = true
+        try {
+            // The unsent draft, attachments included, stays in the composer.
+            when {
+                continued == null -> startNewConversation(
+                    ConversationTargetSnapshot.from(destination.target),
+                    keepPendingAttachments = true,
+                )
+                continued != currentConversationId -> switchConversation(continued, keepPendingAttachments = true)
+            }
+        } finally {
+            wakeSwitching = false
+        }
+        wakeConversationId = currentConversationId
+        dispatchVoice(VoiceEvent.Recognized(text))
+        if (voicePhase == VoicePhase.THINKING) WakeInbox.continuity.began(currentConversationId)
+        if (input.text.toString() != draft) {
+            input.setText(draft)
+            input.setSelection(input.text.length)
+        }
+    }
+
+    /** Leaving the round (exit, a typed message, another conversation, leaving the chat): its text stays as shown (D215). */
+    private fun dropWakeTurn() {
+        val turn = wakeTurn ?: return
+        wakeTurn = null
+        turn.cancelled = true
+        wakeComposer?.commitPartial()
+        wakeComposer = null
+        WakeInbox.discardRound?.invoke()
+        renderComposerState()
     }
 
     /** Answers commands from [io.github.supermonster003.autojs6.plugin.threestoneai.voice.VoiceCommandActivity] once targets are known. */
@@ -2057,6 +2215,8 @@ class ChatActivity : ConfiguredActivity() {
     }
 
     private fun renderTargetUi() {
+        // What a wake word's new conversation uses while the chat is not on the screen (D33).
+        WakeInbox.selected = conversationTarget
         if (!::targetStatus.isInitialized) return
         val snapshot = conversationTarget
         val resolved = resolvedConversationTarget()
@@ -2267,7 +2427,7 @@ class ChatActivity : ConfiguredActivity() {
         input.isEnabled = targetReady
         input.hint = getString(
             when {
-                liveRun?.ready == true -> R.string.speech_live_dictation_listening
+                liveRun?.ready == true || wakeComposer != null -> R.string.speech_live_dictation_listening
                 liveRun != null -> R.string.speech_live_dictation_preparing
                 targetReady -> R.string.chat_input_hint
                 isConversationLocalModelDeleted() -> R.string.chat_input_local_model_deleted_hint
@@ -2656,7 +2816,7 @@ class ChatActivity : ConfiguredActivity() {
     }
 
     private fun dispatchVoice(event: VoiceEvent) {
-        if (destroyed) return
+        if (destroyed || (wakeSwitching && event == VoiceEvent.ConversationChanged)) return
         val previous = voicePhase
         val transition = VoiceConversationMachine.next(
             voicePhase,
@@ -2676,8 +2836,18 @@ class ChatActivity : ConfiguredActivity() {
         if (voicePhase != VoicePhase.LISTENING && liveRun?.mode == LiveDictationMode.SINGLE_UTTERANCE) {
             cancelLiveDictation()
         }
+        // So does the round of a wake word, which the resident listener's session dictates.
+        if (voicePhase != VoicePhase.LISTENING) dropWakeTurn()
+        if (voicePhase == VoicePhase.IDLE) endWakeConversation()
         transition.effects.forEach(::applyVoiceEffect)
         renderVoiceStatus()
+    }
+
+    /** The voice conversation is over; the next wake word continues it for five minutes (D33). */
+    private fun endWakeConversation() {
+        val id = wakeConversationId ?: return
+        wakeConversationId = null
+        WakeInbox.continuity.ended(id, android.os.SystemClock.elapsedRealtime())
     }
 
     private fun recordVoiceRound() {
@@ -2734,6 +2904,7 @@ class ChatActivity : ConfiguredActivity() {
                 if (!startVoiceListening()) {
                     voicePhase = VoicePhase.IDLE
                     voiceReplyId = null
+                    endWakeConversation()
                     lastVoiceExit = "ListenUnavailable"
                 }
             }
@@ -4133,7 +4304,7 @@ class ChatActivity : ConfiguredActivity() {
         historyStore.rememberLastConversation(currentConversationId)
     }
 
-    private fun switchConversation(conversationId: String) {
+    private fun switchConversation(conversationId: String, keepPendingAttachments: Boolean = false) {
         val target = historyStore.find(conversationId)
         if (target == null) {
             showSnackbar(drawerLayout, getString(R.string.chat_history_not_found))
@@ -4144,16 +4315,18 @@ class ChatActivity : ConfiguredActivity() {
         stopReading()
         if (isGenerating) stopGeneration(showToast = false) else persistConversationNow()
         cancelSummaryCheckpoint()
-        closeCurrentBackend(reason = "switch-conversation")
+        // A reply the resident listener started in that conversation goes on and is shown here (D213).
+        if (generationCoordinator.activeFor(conversationId) == null) closeCurrentBackend(reason = "switch-conversation")
         cancelEditing(restoreDraft = false)
         closeSearch()
         input.text.clear()
         draftStore.clear()
-        discardPendingAttachments()
+        if (!keepPendingAttachments) discardPendingAttachments()
         applyStoredConversation(target)
         renderTranscript()
         renderTargetUi()
         applyUiSettings()
+        applyGenerationState(generationCoordinator.activeFor(currentConversationId))
     }
 
     private fun resolvedConversationTarget(): AiTarget? =

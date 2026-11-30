@@ -12,6 +12,7 @@
     <string name="resident_blocked">اضغط لمتابعة الاستماع: لا يسمح Android بإعادة فتح الميكروفون في الخلفية</string>
     <string name="resident_charging">الاستماع أثناء الشحن فقط</string>
     <string name="resident_charging_note">يتوقف مؤقتا عند فصل الشاحن ويستأنف عند توصيله مجددا</string>
+    <string name="resident_chat_busy">لا يزال رد آخر قيد التوليد, لذا وضع السؤال المنطوق في مربع الإدخال</string>
     <string name="resident_checking" tools:ignore="TypographyEllipsis">جار التحقق من ⁨3-Macaw Speech⁩...</string>
     <string name="resident_conflict">⁨%1$s⁩ يستمع بشكل دائم بالفعل; أوقفه هناك أولا</string>
     <string name="resident_conflict_message">يدعم النظام تطبيقا واحدا فقط للاستماع الدائم. أوقف ⁨%1$s⁩ أولا ثم شغّله هنا.</string>
@@ -32,6 +33,11 @@
     <string name="resident_no_recognition_model">نزّل أولا نموذج تعرف في ⁨3-Macaw Speech⁩</string>
     <string name="resident_no_wake_model">نزّل أولا نموذج كلمات التنبيه في ⁨3-Macaw Speech⁩</string>
     <string name="resident_note">قل ⁨%1$s⁩ ثم سؤالك: يرسله ⁨3-Stone AI⁩ إلى النموذج المحدد ويقرأ الإجابة بصوت عال. ويجيب أيضا والشاشة مطفأة أو مقفلة, لذا يستطيع أي شخص قرب الهاتف أن يسأل ويسمع الإجابة.</string>
+    <string name="resident_note_busy">لا يزال رد آخر قيد التوليد; لم يرسل هذا السؤال</string>
+    <string name="resident_note_failed">فشل الرد; افتح المحادثة لمعرفة السبب</string>
+    <string name="resident_note_no_target">النموذج المحدد غير متاح الآن; لم يرسل هذا السؤال</string>
+    <string name="resident_note_not_stored">تعذر حفظ المحادثة; لم يرسل هذا السؤال</string>
+    <string name="resident_open">فتح</string>
     <string name="resident_open_failed">تعذر تنفيذ ذلك. حاول مرة أخرى</string>
     <string name="resident_open_macaw">افتح ⁨3-Macaw Speech⁩</string>
     <string name="resident_open_macaw_note">يتم تنزيل النماذج أو السماح بالميكروفون هناك</string>
@@ -48,6 +54,8 @@
     <string name="resident_sensitivity_high">عالية: تستيقظ بسهولة أكبر</string>
     <string name="resident_sensitivity_low">منخفضة: تنبيهات خاطئة أقل</string>
     <string name="resident_sensitivity_medium">متوسطة</string>
+    <string name="resident_speaking">جار قراءة الرد</string>
+    <string name="resident_stop">إيقاف</string>
     <string name="resident_stopped_busy">ميكروفون ⁨3-Macaw Speech⁩ قيد الاستخدام</string>
     <string name="resident_stopped_conflict">⁨%1$s⁩ يستمع بشكل دائم بالفعل. أوقفه هناك أولا.</string>
     <string name="resident_stopped_ended">انتهت جلسة التنبيه بشكل غير متوقع</string>
@@ -59,10 +67,12 @@
     <string name="resident_stopped_retry">ستتم المحاولة مجددا عند فتح ⁨3-Stone AI⁩ في المرة القادمة.</string>
     <string name="resident_stopped_title">توقف الاستماع الدائم</string>
     <string name="resident_stopped_unavailable">⁨3-Macaw Speech⁩ غير متاح</string>
+    <string name="resident_thinking" tools:ignore="TypographyEllipsis">جار التفكير...</string>
     <string name="resident_title">الاستماع الدائم</string>
     <string name="resident_turn_off">إيقاف</string>
     <string name="resident_unavailable">تعذر الاتصال بـ ⁨3-Macaw Speech⁩: يجب تثبيت AutoJs6</string>
     <string name="resident_until">يتوقف تلقائيا عند ⁨%1$s⁩</string>
     <string name="resident_waiting">قل ⁨%1$s⁩ للتنبيه</string>
+    <string name="resident_waiting_public">في انتظار كلمة التنبيه</string>
     <string name="resident_yielded">متوقف مؤقتا: إملاء آخر يستخدم الميكروفون; يستأنف الاستماع الدائم بعد انتهاء الإملاء</string>
 </resources>

@@ -205,7 +205,7 @@ internal class ResidentSettingsSection(private val activity: ConfiguredActivity)
             settings.deadline?.takeIf { !settings.expired(System.currentTimeMillis()) }
                 ?.let { lines += ResidentNotifications.until(activity, it) }
             ResidentMonitor.state
-                ?.takeIf { it == ResidentState.YIELDED || it == ResidentState.PAUSED || it == ResidentState.BLOCKED }
+                ?.takeIf { it != ResidentState.CONNECTING && it != ResidentState.WAITING && it != ResidentState.LISTENING }
                 ?.let { lines += ResidentNotifications.stateText(activity, it, settings.keywords.first()) }
         }
         return lines.joinToString("\n")

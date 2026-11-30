@@ -5,6 +5,12 @@ internal sealed interface VoiceEvent {
     /** Long press on the microphone. */
     data object Start : VoiceEvent
 
+    /**
+     * A wake word of the resident listener (roadmap D206, D211): its session listens already. It starts a conversation,
+     * and interrupts one that answers; [VoiceConversationMachine] does not know which one may be interrupted.
+     */
+    data object Wake : VoiceEvent
+
     data class Recognized(val text: String) : VoiceEvent
 
     data object RecognitionCanceled : VoiceEvent
@@ -75,12 +81,15 @@ internal data class VoiceTransition(
  * streams, listen again when the reading is over. Canceling or silence in the recognizer, any
  * recognizer error, a failed or stopped reply, an interrupted reading, leaving the chat and the
  * exit button end it. While a reply is read, a tap on the status bar stops the reply and listens at
- * once; the next recognizer only opens after the reading finished, so it never hears the reply.
+ * once; the next recognizer only opens after the reading finished, so it never hears the reply. A wake word
+ * (roadmap D206, P6-5) begins a conversation with a round that listens already, and a conversation it began is
+ * interrupted by the next one: the reading and the reply stop, and that round is the next sentence.
  */
 internal object VoiceConversationMachine {
     fun next(phase: VoicePhase, event: VoiceEvent, situation: VoiceSituation): VoiceTransition {
         val unchanged = VoiceTransition(phase)
         if (phase == VoicePhase.IDLE) {
+            if (event == VoiceEvent.Wake) return VoiceTransition(VoicePhase.LISTENING, listOf(VoiceEffect.StopReading))
             if (event != VoiceEvent.Start) return unchanged
             return VoiceTransition(
                 VoicePhase.LISTENING,
@@ -94,6 +103,18 @@ internal object VoiceConversationMachine {
         }
         return when (event) {
             VoiceEvent.Start -> unchanged
+            VoiceEvent.Wake -> if (phase.answering()) {
+                VoiceTransition(
+                    VoicePhase.LISTENING,
+                    buildList {
+                        // First the sound: the round must not take the reading for what the person says.
+                        add(VoiceEffect.StopReading)
+                        if (situation.generating) add(VoiceEffect.StopGeneration)
+                    },
+                )
+            } else {
+                unchanged
+            }
             VoiceEvent.Exit,
             VoiceEvent.LeftChat,
             VoiceEvent.ConversationChanged,

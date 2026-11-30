@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.media.AudioManager
+import android.os.Bundle
+import android.os.IBinder
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -12,6 +15,12 @@ import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.supermonster003.autojs6.plugin.threestoneai.SpeechSettingsActivity
+import org.autojs.plugin.speech.api.ISpeechPlugin
+import org.autojs.plugin.speech.api.ISpeechSession
+import org.autojs.plugin.speech.api.ISpeechWakeCallback
+import org.autojs.plugin.speech.api.SpeechContract
+import org.autojs.plugin.speech.api.SpeechOptionKeys
+import org.autojs.plugin.speech.api.SpeechResultKeys
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -120,7 +129,7 @@ class ResidentListenerRealDeviceTest {
         val level = WakeSensitivity.of(arguments.getString("level"))
         val count = arguments.getString("count")?.toInt() ?: 20
         val engine = arguments.getString("ttsEngine") ?: MacawSpeech.PACKAGE
-        val words = speak(engine, ResidentKeywords.DEFAULT)
+        val words = spoken(engine)
         val others = speak(engine, OTHERS)
         listen(ResidentSettings(sensitivity = level)) {
             val hits = CopyOnWriteArrayList<String>()
@@ -144,13 +153,17 @@ class ResidentListenerRealDeviceTest {
                     var heard = 0
                     var mistaken = 0
                     val delays = mutableListOf<Long>()
-                    repeat(count) {
+                    val byVoice = IntArray(words[index].size)
+                    values["word${index}Millis"] = words[index].joinToString("+") { length(it).toString() }
+                    repeat(count) { round ->
                         hits.clear()
-                        val delay = play(speaker, words[index], hits)
+                        val voice = round % words[index].size
+                        val delay = play(speaker, words[index][voice], hits)
                         when (hits.firstOrNull()) {
                             null -> Unit
                             word -> {
                                 heard++
+                                byVoice[voice]++
                                 delay?.let(delays::add)
                             }
                             else -> mistaken++
@@ -158,8 +171,10 @@ class ResidentListenerRealDeviceTest {
                         reset(hits)
                     }
                     values["word$index"] = "$heard/$count"
+                    if (byVoice.size > 1) values["word${index}ByVoice"] = byVoice.joinToString("+")
                     values["word${index}Mistaken"] = mistaken
                     values["word${index}MedianMillis"] = delays.sorted().getOrNull(delays.size / 2)
+                    values["word${index}MaxMillis"] = delays.maxOrNull()
                     Log.i(TAG, "hits level=${level.id} word=$index heard=$heard count=$count")
                 }
                 var falseWakes = 0
@@ -184,7 +199,7 @@ class ResidentListenerRealDeviceTest {
         assumeTrue("not asked for", case == "recorder")
         assertEquals(ResidentAvailability.READY, probe().resident)
         val count = arguments.getString("count")?.toInt() ?: 5
-        val word = speak(arguments.getString("ttsEngine") ?: MacawSpeech.PACKAGE, listOf(ResidentKeywords.DEFAULT.first())).single()
+        val word = spoken(arguments.getString("ttsEngine") ?: MacawSpeech.PACKAGE).first().first()
         listen(ResidentSettings()) {
             val hits = CopyOnWriteArrayList<String>()
             instrumentation.runOnMainSync {
@@ -223,6 +238,102 @@ class ResidentListenerRealDeviceTest {
             }
             report("resident-recorder", values)
         }
+    }
+
+    /**
+     * The default wake words in wake sessions of its own with each `boost:threshold` of `grid` (d is 3-Macaw Speech's
+     * default), for choosing the three sensitivities (D15): hits of `count` plays per word and false wakes in [OTHERS].
+     */
+    @Test
+    fun wakeWordTuning() {
+        assumeTrue("not asked for", case == "tune")
+        assertEquals(ResidentAvailability.READY, probe().resident)
+        val count = arguments.getString("count")?.toInt() ?: 10
+        val engine = arguments.getString("ttsEngine") ?: MacawSpeech.PACKAGE
+        val words = spoken(engine)
+        val others = speak(engine, OTHERS)
+        val values = linkedMapOf<String, Any?>("count" to count, "engine" to engine.substringAfterLast('.'))
+        ActivityScenario.launch<SpeechSettingsActivity>(Intent(context, SpeechSettingsActivity::class.java)).use {
+            val bound = CountDownLatch(1)
+            var plugin: ISpeechPlugin? = null
+            val connection = object : ServiceConnection {
+                override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                    plugin = ISpeechPlugin.Stub.asInterface(service)
+                    bound.countDown()
+                }
+
+                override fun onServiceDisconnected(name: ComponentName?) = Unit
+            }
+            assertTrue(context.bindService(MacawSpeech.intent(), connection, MacawSpeech.bindFlags()))
+            assertTrue("3-Macaw Speech is bound", bound.await(20, TimeUnit.SECONDS))
+            val speaker = onMain { VoiceRoundSpeaker(context, arguments.getString("minVolume")?.toInt() ?: 70) }
+            try {
+                (arguments.getString("grid") ?: "d:d").split(",").forEach { setting ->
+                    val (boost, threshold) = setting.split(":").map(String::toFloatOrNull)
+                    val hits = CopyOnWriteArrayList<String>()
+                    val session = openTuned(plugin!!, boost, threshold, hits)
+                    val found = words.mapIndexed { index, files ->
+                        files.joinToString("/") { file ->
+                            (1..count).count {
+                                hits.clear()
+                                play(speaker, file, hits)
+                                // Past the minimum interval of 1.5 s between two hits.
+                                SystemClock.sleep(1_200L)
+                                hits.firstOrNull() == ResidentKeywords.DEFAULT[index]
+                            }.toString()
+                        }
+                    }
+                    hits.clear()
+                    others.forEach { file ->
+                        play(speaker, file, emptyList())
+                        SystemClock.sleep(SETTLE_MILLIS)
+                    }
+                    values[setting] = "${found.joinToString("+")} false ${hits.size}"
+                    Log.i(TAG, "tune $setting: ${values[setting]}")
+                    session.cancel()
+                    SystemClock.sleep(1_000L)
+                }
+            } finally {
+                values["volume"] = speaker.described.substringBefore(" ")
+                instrumentation.runOnMainSync { speaker.close() }
+                context.unbindService(connection)
+            }
+        }
+        report("resident-tune", values)
+    }
+
+    private fun openTuned(plugin: ISpeechPlugin, boost: Float?, threshold: Float?, hits: MutableList<String>): ISpeechSession {
+        val ready = CountDownLatch(1)
+        val options = Bundle().apply {
+            putInt(SpeechContract.KEY_CONTRACT_VERSION, SpeechContract.CALL_VERSION_3)
+            putBoolean(SpeechOptionKeys.BACKGROUND, true)
+            putParcelableArrayList(
+                SpeechOptionKeys.KEYWORDS,
+                ResidentKeywords.DEFAULT.mapTo(ArrayList()) { word ->
+                    Bundle().apply {
+                        putString(SpeechOptionKeys.KEYWORD, word)
+                        boost?.let { putFloat(SpeechOptionKeys.BOOST, it) }
+                        threshold?.let { putFloat(SpeechOptionKeys.THRESHOLD, it) }
+                    }
+                },
+            )
+        }
+        val wake = object : ISpeechWakeCallback.Stub() {
+            override fun onReady(info: Bundle?) = ready.countDown()
+            override fun onWake(hit: Bundle?) {
+                hits += hit?.getString(SpeechResultKeys.KEYWORD).orEmpty()
+            }
+
+            override fun onWarning(warning: Bundle?) = Unit
+            override fun onError(error: Bundle?) = Unit
+            override fun onEnd(end: Bundle?) = Unit
+            override fun onPaused(info: Bundle?) = Unit
+            override fun onResumed(info: Bundle?) = Unit
+        }
+        val session = plugin.openWakeSession(options, wake, null)
+        assertTrue("the wake session is ready", ready.await(20, TimeUnit.SECONDS))
+        SystemClock.sleep(1_000L)
+        return session
     }
 
     // Helpers
@@ -309,6 +420,15 @@ class ResidentListenerRealDeviceTest {
         }
     }
 
+    /** The default wake words, one or more files each: the pushed recordings of `words`, else spoken by [engine]. */
+    private fun spoken(engine: String): List<List<File>> {
+        if (arguments.getString("words") == null) return speak(engine, ResidentKeywords.DEFAULT).map(::listOf)
+        val pushed = File(context.cacheDir, WORDS).listFiles().orEmpty().sortedBy(File::getName)
+        return ResidentKeywords.DEFAULT.indices.map { index ->
+            pushed.filter { it.name.startsWith("word$index-") }.also { assertTrue("word $index is pushed", it.isNotEmpty()) }
+        }
+    }
+
     /** Speaks each text into a file of the cache with [engine]. */
     private fun speak(engine: String, texts: List<String>): List<File> {
         val ready = CountDownLatch(1)
@@ -376,7 +496,8 @@ class ResidentListenerRealDeviceTest {
     private companion object {
         const val TAG = "StoneResidentTest"
         const val ROUNDS = 3
-        const val HIT_WAIT_MILLIS = 1_500L
+        const val HIT_WAIT_MILLIS = 2_500L
+        const val WORDS = "resident-words"
         const val SETTLE_MILLIS = 400L
 
         /** Sentences without a wake word, some close to one ("when I was little", "stones", "hey there", "stone bridge"). */

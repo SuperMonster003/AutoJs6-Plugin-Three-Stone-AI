@@ -198,6 +198,8 @@ class ChatAttachmentDeviceTest {
                 ),
                 chat.menuItems(),
             )
+            // The menu's views are there before its window has the focus; a Back key sent in between leaves the chat.
+            waitUntil("the attach menu has the focus") { !chat.onChat { activity -> activity.hasWindowFocus() } }
             environment.instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             waitUntil("the attach menu closes") { chat.menuItems() == null }
 

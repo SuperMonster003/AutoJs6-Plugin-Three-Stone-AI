@@ -7,6 +7,8 @@
 --only hits      the real 3-Macaw Speech: spoken default wake words through the phone's speaker, --count times each, for
                  every --level, and ten other sentences that must not wake it. Plays sound and raises the media volume to
                  --min-volume percent while it plays: ask the maintainer first.
+--only tune      the real 3-Macaw Speech: the same words in wake sessions of their own for each boost:threshold of --grid
+                 (d is its default), to choose the sensitivities. Plays sound: ask first.
 --only recorder  the real 3-Macaw Speech: the first wake word --count times (at most 5) before, while and after another app
                  (an activity of the test APK, which gets RECORD_AUDIO for the run) records in front. Plays sound: ask first.
 --only idle      enables the listener, opens the chat, switches the screen off and measures --minutes: wake words heard,
@@ -15,12 +17,20 @@
 --only kill      enables the listener, opens the chat, kills the background process with `am kill` (and --force-stop
                  nothing else) and checks that opening the chat resumes it.
 
+--only reboot    enables the listener, opens the chat (unless locked) and reboots the phone; after the user unlocked it (waits up to 15
+                 minutes) the resume reminder is there, the listener is not, and opening the chat resumes it. Ask first.
+
+--words DIR plays the files word0-*.wav and word1-*.wav of DIR as the two default wake words (several voices each, in
+turn) instead of a text-to-speech engine of the phone; they are copied into the app's cache and removed again.
+
 The debug APK must be installed already (--install installs it over the app, data kept); the test APK is installed for
-the run and uninstalled afterwards. Only counts, times and states are printed, never recognized text. The settings and
+the run (unless the same one is there already) and uninstalled afterwards, or kept with --keep-test for the next run on a
+phone that asks the user about every installation. Only counts, times and states are printed, never recognized text. The settings and
 the switch of the listener are restored: off, unless --keep.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -107,11 +117,29 @@ class Device:
         except ValueError:
             return {"missing": text.strip()[:120]}
 
+    def install_test(self, apk):
+        path = re.search(r"package:(\S+)", self.shell(f"pm path {PACKAGE}.test"))
+        if path and hashlib.sha256(Path(apk).read_bytes()).hexdigest() in self.shell(f"sha256sum {path.group(1)}"):
+            print("install test: the same one is installed")
+        else:
+            print("install test: " + self.adb("install", "-r", "-t", apk).split()[-1])
+
+    def uninstall_test(self, keep):
+        if not keep:
+            self.adb("uninstall", PACKAGE + ".test")
+
     def wake_screen(self, on):
         awake = "mWakefulness=Awake" in self.shell("dumpsys power")
         if awake != on:
             self.shell("input keyevent " + ("KEYCODE_WAKEUP" if on else "KEYCODE_SLEEP"))
             time.sleep(1)
+        if on:
+            # A lock screen without a password; behind one no screen is visible and Android gives the microphone to nobody.
+            self.shell("wm dismiss-keyguard")
+            time.sleep(1)
+
+    def locked(self):
+        return "isKeyguardShowing=true" in self.shell("dumpsys window") or "mDreamingLockscreen=true" in self.shell("dumpsys window")
 
     def open_chat(self):
         self.shell(f"am start -W -n {PACKAGE}/.ChatActivity")
@@ -125,6 +153,19 @@ def wait(condition, seconds):
             return True
         time.sleep(0.5)
     return condition()
+
+
+def battery(device, package, text):
+    """The app's own lines of a `dumpsys batterystats --charged` report: estimated use, CPU time, held wake locks."""
+    found = re.search(r"(?:userId|appId)=(\d+)", device.shell(f"dumpsys package {package}"))
+    uid = f"u0a{int(found.group(1)) % 100000 - 10000}" if found else "none"
+    power = re.search(rf"UID {uid}: ([\d.]+)[^(]*(\([^)]*\))?", text)
+    block = re.search(rf"^  {uid}:\n((?:    .*\n)+)", text.replace("\r", ""), re.M)
+    cpu = re.search(r"Total cpu time: u=(.*?) s=(.*)", block.group(1)) if block else None
+    locks = re.findall(r"Wake lock (\S+): (.*?) (?:partial|realtime)", block.group(1)) if block else []
+    return (f"estimatedMah={power.group(1) if power else 'n/a'} {power.group(2) or '' if power else ''} "
+            f"cpu=u {cpu.group(1).strip()} s {cpu.group(2).strip()}" if cpu else
+            f"estimatedMah={power.group(1) if power else 'n/a'} cpu=n/a") + f" wakeLocks={locks or 'none'}"
 
 
 def idle(device, options):
@@ -144,6 +185,8 @@ def idle(device, options):
     device.shell("dumpsys batterystats --reset")
     device.shell("dumpsys battery unplug")
     begin = time.time()
+    # Read along: a flood of other lines can push these few out of the phone's log within the half hour.
+    log = subprocess.Popen(device.prefix + ["logcat", "-v", "brief", "-s", "StoneResidentListener:I"], stdout=subprocess.PIPE)
     level_before = re.search(r"level: (\d+)", device.shell("dumpsys battery")).group(1)
     try:
         device.wake_screen(False)
@@ -159,20 +202,18 @@ def idle(device, options):
         macaw = device.shell("dumpsys batterystats --charged " + MACAW_PACKAGE)
         level_after = re.search(r"level: (\d+)", device.shell("dumpsys battery")).group(1)
     finally:
+        recording = device.recording()
         device.shell("dumpsys battery reset")
         device.wake_screen(True)
-    log = device.adb("logcat", "-d", "-v", "brief", "-s", "StoneResidentListener:I")
+        log.terminate()
+    log = log.communicate()[0].decode("utf-8", errors="replace")
     print(f"  seconds={seconds} aliveChecks={sum(alive)}/{len(alive)} wakes={log.count('Wake word heard')} "
-          f"recording={device.recording()} level={level_before}->{level_after}")
-    for name, text in (("stone", stats), ("macaw", macaw)):
-        total = re.search(r"Estimated power use \(mAh\):.*?UID (\w+): ([\d.]+)", text, re.S)
-        cpu = re.search(r"Total cpu time: u=(\S+) s=(\S+)", text)
-        wakelocks = re.findall(r"Wake lock (\S+) realtime|Wake lock (\S+) (\d+\S*)", text)
-        print(f"  {name}: estimatedMah={total.group(2) if total else 'n/a'} "
-              f"cpu={'+'.join(cpu.groups()) if cpu else 'n/a'} wakelocks={len(wakelocks)}")
-        estimate = re.search(r"Capacity: (\d+), Computed drain: ([\d.]+), actual drain: ([\d.-]+)", text)
-        if estimate:
-            print(f"  {name}: capacity={estimate.group(1)} computedDrain={estimate.group(2)} actualDrain={estimate.group(3)}")
+          f"recording={recording} level={level_before}->{level_after}")
+    for name, package, text in (("stone", PACKAGE, stats), ("macaw", MACAW_PACKAGE, macaw)):
+        print(f"  {name}: {battery(device, package, text)}")
+    estimate = re.search(r"Capacity: ([\d.]+), Computed drain: ([\d.]+), actual drain: ([\d.-]+)", stats)
+    if estimate:
+        print(f"  capacity={estimate.group(1)} computedDrain={estimate.group(2)} actualDrain={estimate.group(3)}")
     path = ROOT / "build/verification/resident" / options.serial
     path.mkdir(parents=True, exist_ok=True)
     label = "baseline" if options.baseline else "listening"
@@ -198,6 +239,11 @@ def kill(device, options):
     # The debug build's process can be ended like a crash or the system's low memory killer would.
     pid = device.shell(f"pidof {PACKAGE}").strip()
     device.shell(f"run-as {PACKAGE} kill -9 {pid}")
+    time.sleep(1)
+    crashed = pid in device.shell(f"pidof {PACKAGE}").split()
+    if crashed:
+        # Some phones (XQ-AT72, Android 12) do not let run-as signal the app.
+        device.shell(f"am crash {PACKAGE}")
     time.sleep(4)
     gone = not device.running()
     left = device.notifications()
@@ -205,16 +251,46 @@ def kill(device, options):
     device.open_chat()
     resumed = wait(device.running, 10)
     time.sleep(3)
-    print(f"  survivesAmKill={survived} goneAfterKill={gone} notificationsAfterKill={left} switchStaysOn={enabled} "
+    print(f"  survivesAmKill={survived} endedBy={'crash' if crashed else 'kill'} goneAfterKill={gone} notificationsAfterKill={left} switchStaysOn={enabled} "
           f"resumedWithTheChat={resumed} recording={device.recording()}")
     return survived and gone and enabled and resumed
+
+
+def reboot(device, options):
+    if not device.instrument(CLASS + "RealDeviceTest#enable", residentCase="enable", level=options.level[0]):
+        return False
+    # Behind a lock screen with a password no screen is visible and the listener cannot start; the switch is what counts.
+    before = False
+    if not device.locked():
+        device.open_chat()
+        before = wait(device.running, 10)
+        device.shell("input keyevent KEYCODE_HOME")
+    # The package manager writes the component state some ten seconds late; `adb reboot` skips the orderly shutdown.
+    time.sleep(15)
+    device.shell("svc power reboot", timeout=60)
+    print("  rebooting; unlock the phone", flush=True)
+    time.sleep(20)
+    if not wait(lambda: "true" in device.shell("getprop sys.user.0.ce_available") and
+                device.shell("getprop sys.boot_completed").strip() == "1" and not device.locked(), 900):
+        print("FAIL the phone was not unlocked")
+        return False
+    reminded = wait(lambda: RESUME_ID in device.notifications(), 120)
+    running, after, enabled = device.running(), device.notifications(), PACKAGE in device.listeners()
+    device.wake_screen(True)
+    device.open_chat()
+    resumed = wait(device.running, 15)
+    time.sleep(3)
+    print(f"  runningBefore={before} reminded={reminded} runningAfterBoot={running} notificationsAfterBoot={after} switchStaysOn={enabled} "
+          f"resumedWithTheChat={resumed} recording={device.recording()} notifications={device.notifications()}")
+    return reminded and not running and enabled and resumed and device.notifications() == [LISTENING_ID]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")
-    parser.add_argument("--only", nargs="+", choices=("listener", "pause", "hits", "recorder", "idle", "kill"), default=["listener"])
+    parser.add_argument("--only", nargs="+", choices=("listener", "pause", "hits", "tune", "recorder", "idle", "kill", "reboot"),
+                        default=["listener"])
     parser.add_argument("--install", action="store_true", help="install the debug APK over the app (data kept)")
     parser.add_argument("--tests", default="", help="listener: comma separated method names")
     parser.add_argument("--level", nargs="+", choices=LEVELS, default=["medium"], help="sensitivity")
@@ -222,9 +298,12 @@ def main():
     parser.add_argument("--min-volume", type=int, default=70)
     parser.add_argument("--tts-engine", default=MACAW_PACKAGE)
     parser.add_argument("--rate", default="1.0")
+    parser.add_argument("--words", type=Path, help="hits, tune, recorder: a directory of recorded wake words")
+    parser.add_argument("--grid", default="d:d,2:d,3:d", help="tune: comma separated boost:threshold pairs")
     parser.add_argument("--minutes", type=float, default=30)
     parser.add_argument("--baseline", action="store_true", help="idle: the same without the listener")
     parser.add_argument("--keep", action="store_true", help="idle, kill: leave the listener on")
+    parser.add_argument("--keep-test", action="store_true", help="leave the test APK installed")
     parser.add_argument("--grant-notifications", action="store_true", help="emulators only: pm grant POST_NOTIFICATIONS")
     options = parser.parse_args()
     device = Device(options.adb, options.serial)
@@ -233,7 +312,7 @@ def main():
     api = device.shell("getprop ro.build.version.sdk").strip()
     if options.install:
         print("install app: " + device.adb("install", "-r", "-t", apk_from_metadata(outputs / "debug", abi)).split()[-1])
-    print("install test: " + device.adb("install", "-r", "-t", apk_from_metadata(outputs / "androidTest/debug")).split()[-1])
+    device.install_test(apk_from_metadata(outputs / "androidTest/debug"))
     if options.grant_notifications and int(api) >= 33:
         device.shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS")
     before = device.volume()
@@ -241,6 +320,17 @@ def main():
           f"macaw={device.version(MACAW_PACKAGE)} stove={device.version(STOVE_PACKAGE)} volume={before} "
           f"output={device.output()} listeners={device.listeners() or 'none'}")
     device.shell(f"rm -rf {REMOTE}")
+    words = {"words": "pushed"} if options.words else {}
+    for file in sorted(options.words.glob("word[01]-*.wav")) if options.words else ():
+        device.adb("push", file, f"/data/local/tmp/{file.name}")
+        device.shell(f"run-as {PACKAGE} sh -c 'mkdir -p cache/resident-words; cat /data/local/tmp/{file.name} "
+                     f"> cache/resident-words/{file.name}'; rm /data/local/tmp/{file.name}")
+    device.wake_screen(True)
+    if device.locked() and not options.baseline and options.only != ["reboot"]:
+        print("FAIL the phone is locked: unlock it first")
+        device.uninstall_test(options.keep_test)
+        return 1
+    stored = "resident-listener.json" in device.shell(f"run-as {PACKAGE} ls files")
     passed = True
     try:
         for case in options.only:
@@ -260,27 +350,38 @@ def main():
                 for level in options.level:
                     passed &= device.instrument(
                         CLASS + "RealDeviceTest#wakeWordHits", residentCase="hits", level=level, count=options.count,
-                        minVolume=options.min_volume, ttsEngine=options.tts_engine, rate=options.rate)
+                        minVolume=options.min_volume, ttsEngine=options.tts_engine, rate=options.rate, **words)
                     print("  " + json.dumps(device.receipt(f"resident-hits-{level}")))
+            elif case == "tune":
+                passed &= device.instrument(
+                    CLASS + "RealDeviceTest#wakeWordTuning", residentCase="tune", grid=options.grid, count=options.count,
+                    minVolume=options.min_volume, ttsEngine=options.tts_engine, rate=options.rate, **words)
+                print("  " + json.dumps(device.receipt("resident-tune")))
             elif case == "recorder":
                 device.shell(f"pm grant {PACKAGE}.test android.permission.RECORD_AUDIO")
                 passed &= device.instrument(
                     CLASS + "RealDeviceTest#anotherAppRecordingSilencesTheListener", residentCase="recorder",
-                    count=min(options.count, 5), minVolume=options.min_volume, ttsEngine=options.tts_engine)
+                    count=min(options.count, 5), minVolume=options.min_volume, ttsEngine=options.tts_engine, **words)
                 print("  " + json.dumps(device.receipt("resident-recorder")))
             elif case == "idle":
                 passed &= idle(device, options)
             elif case == "kill":
                 passed &= kill(device, options)
+            elif case == "reboot":
+                passed &= reboot(device, options)
     finally:
         device.shell("dumpsys battery reset")
-        if not options.keep and any(case in options.only for case in ("idle", "kill")):
+        # Spoken and pushed sound files; nothing deletes them when the instrumentation ends.
+        device.shell(f"run-as {PACKAGE} sh -c 'rm -rf cache/resident-words; rm -f cache/resident-tts-*.wav'")
+        if not stored and not options.keep:
+            device.shell(f"run-as {PACKAGE} rm -f files/resident-listener.json")
+        if not options.keep and any(case in options.only for case in ("idle", "kill", "reboot")):
             device.instrument(CLASS + "RealDeviceTest#disable", residentCase="disable")
         evidence = ROOT / "build/verification/resident" / options.serial
         evidence.mkdir(parents=True, exist_ok=True)
         device.adb("pull", REMOTE, evidence)
         device.shell(f"rm -rf {REMOTE}")
-        device.adb("uninstall", PACKAGE + ".test")
+        device.uninstall_test(options.keep_test)
     after = device.volume()
     print(f"AFTER volume={after} volumeUnchanged={before == after} running={device.running()} "
           f"listeners={device.listeners() or 'none'} notifications={device.notifications()}")

@@ -46,4 +46,141 @@ turns the switch off; the settings alias opens the page at the listener.
 
 ## Real 3-Macaw Speech
 
-Not measured yet.
+Devices: XQ-AT72 (API 31, 3-Macaw Speech 1.6.1), XQ-DQ72 (API 33, 1.6.3), OnePlus OPD2413 (API 35, ColorOS,
+1.6.3), Xiaomi Pad 23046RP50C (API 35, HyperOS, 1.6.3 build 200). Debug APK 396. The notification permission and the overlay
+permission were answered by the maintainer on OnePlus and on the Xiaomi Pad.
+
+### Scripted listener on the phones
+
+| Device | Result |
+|---|---|
+| XQ-AT72 | 16/16 |
+| XQ-DQ72, OnePlus, Xiaomi Pad | 15/16, 1 skipped (the notification permission was not granted yet) |
+
+On OnePlus and the Xiaomi Pad the maintainer then turned the switch on by hand: the service is in the foreground
+(`foregroundId=641`, type `specialUse`) and the notification 641 is posted. `RUN_ANY_IN_BACKGROUND` of the Xiaomi
+Pad read `ignore` in the afternoon and `allow` in the evening (not changed by this check); the service was in the
+foreground both times.
+
+### Wake words through the speaker
+
+20 plays of each word per sensitivity at 70 % media volume, from the phone's own speaker into its own microphone.
+The cases report counts and assert none of them: a PASS of `hits` or `recorder` only says that the case ran.
+
+The sound source was changed after the first results were seen. Four were tried:
+
+| Source of the words | Device | "小石小石" | "Hey Stone" |
+|---|---|---|---|
+| 3-Macaw Speech's default Chinese voice (the source planned) | XQ-DQ72, high | 8/20, repeated 15/20 | 20/20, 20/20 |
+| | XQ-DQ72, medium | 13/20 | 20/20 |
+| | XQ-DQ72, low | 15/20 | 16/20 |
+| | OnePlus, medium | 0/10 | 10/10 |
+| `com.google.android.tts` | XQ-DQ72, high | no sound file, case failed | |
+| `com.yuemeng.speechsuite` | OnePlus, medium | no sound file, case failed | |
+| Three Chinese and three English Windows voices in turn | all three | below | below |
+
+How long the case waits for a hit was changed between the two runs at "high", so their difference is not only the
+spread of the measurement. With the Windows voices on the same phones, app and settings, one run each:
+
+| Device | High (0.15) | Medium (0.25) | Low (0.35) |
+|---|---|---|---|
+| XQ-AT72, API 31 | 20/20 + 20/20 | 20/20 + 19/20 | 20/20 + 14/20 |
+| XQ-DQ72, API 33 | 20/20 + 20/20 | 20/20 + 19/20 | 20/20 + 19/20 |
+| OnePlus, API 35 | 20/20 + 20/20 | 20/20 + 18/20 | 20/20 + 15/20 |
+
+First number: "小石小石", second: "Hey Stone". A hit comes 1.4 - 2.0 s (median) after the play starts, the
+files are 1.4 - 1.9 s long. Most misses at "low" are of one voice: Mark was heard 1 of 6 times on OnePlus and 2 of 6
+on XQ-AT72 (there Zira 5 of 7).
+
+What this says and does not say:
+
+- On XQ-DQ72 and OnePlus only the sound differs between the sources, so the low counts of the first one go with the
+  sound. Which property of it (level, sample rate, articulation) was not separated. No person spoke the words: the
+  hit rate for a human voice across a room is not known.
+- "小石小石" is at the ceiling at every sensitivity, so these counts do not choose the three thresholds; they
+  only show "Hey Stone" falling with a higher one. The initial values of D210 stay because nothing speaks against
+  them. `wakeWordTuning` on XQ-DQ72 (15 + 15 plays per setting): default 15 + 14, 0.15: 15 + 15, 0.35: 15 + 13,
+  boost 2.5: 15 + 15, boost 2.5 with 0.15: 15 + 15. One play of 30 is no reason to set a boost.
+- False wakes: 0 of 30 on each phone, but the ten other sentences were read by 3-Macaw Speech's default voice in
+  every run, the one in which even the wake word is often missed. This is weak evidence; a run with the Windows
+  voices or recorded speech is still to be done.
+
+### Another app records
+
+A recorder (an activity of the test APK in front, real `AudioRecord`) runs during the second of three times five
+plays of the first Windows voice. A call was not tried.
+
+| Device | Before | While recording | After |
+|---|---|---|---|
+| XQ-AT72 | 5/5 | 0/5 (recorder peak 28559) | 5/5 |
+| XQ-DQ72 | 5/5 | 0/5 (recorder peak 5640) | 5/5 |
+| OnePlus | 5/5 | 0/5 (recorder peak 2144) | 5/5 |
+
+The wake session does not fail: the state stays WAITING while nothing is heard. With 3-Macaw Speech's default
+voice XQ-DQ72 had 4/5, 0/5, 4/5.
+
+### Dictation pauses the listener
+
+Three dictations with a session of 3-Macaw Speech's own (no sound), pause and resume in milliseconds:
+
+| Device | Pause | Resume |
+|---|---|---|
+| XQ-AT72 | 209, 203, 183 | 83, 103, 124 |
+| XQ-DQ72 | 228, 184, 184 | 84, 110, 103 |
+| OnePlus | 204, 185, 182 | 62, 82, 63 |
+| Xiaomi Pad | 228, 224, 242 | 146, 125, 167 |
+
+No `SESSION_BUSY` in any of them.
+
+### The process ends, the phone restarts
+
+`am kill` spares the process (a foreground service). When the process is ended (kill -9, or `am crash` on XQ-AT72
+and XQ-DQ72, which refuse `run-as` the signal): the service and its notification are gone, the switch stays on, opening
+the chat resumes the listener (recording again): XQ-AT72, XQ-DQ72, OnePlus and Xiaomi Pad.
+
+Restart of XQ-AT72, two runs. The first failed: the phone was locked, so the listener had not run, and `adb reboot`
+came about a second after the switch was turned on. After the unlock the switch was off and there was no reminder.
+The second (unlocked, the listener running, 15 s of waiting, `svc power reboot`) passed: the reminder 643 is posted,
+the listener does not run, the switch stays on, opening the chat resumes it and withdraws the reminder. Three things
+differ between the runs. The likely reason is that the package manager stores a component state about ten seconds
+late and `adb reboot` skips the orderly shutdown, but that was not checked on its own; if so, a phone that loses
+power within those seconds loses the switch too.
+
+### Screen off for 30 minutes
+
+`dumpsys batterystats --charged` after a reset, power simulated as unplugged (USB stayed connected), the listener on
+at "medium", then the same without it (baseline). One run each. How much was spoken in the room is not known.
+
+| Device | Alive | Wakes logged | 3-Macaw Speech | 3-Stone AI | Baseline of 3-Macaw Speech |
+|---|---|---|---|---|---|
+| XQ-AT72 | 30/30 | 0 | 17.1 mAh (cpu 2.41, audio 11.7, wake lock 2.97), CPU 722 s | 0.0002 mAh, CPU 24 ms | 0.0024 mAh, CPU 0.5 s |
+| XQ-DQ72 | 30/30 | 0 | 18.1 mAh (cpu 4.83, audio 10.9, wake lock 2.43), CPU 542 s | 0.003 mAh, CPU 103 ms | 0.0055 mAh, CPU 0.4 s |
+| OnePlus | 30/30 | 0 | 32.5 mAh (cpu 2.22, audio 27.1, wake lock 3.21), CPU 422 s | 0.004 mAh, CPU 85 ms | 0.0013 mAh, CPU 0.04 s |
+| Xiaomi Pad | 30/30 | 0 | 2.82 mAh (all wake lock; cpu and audio count as 0), CPU 1094 s | n/a, CPU 0.16 s | n/a, CPU 0.2 s |
+
+- These are the estimates of each phone's own power model, not measured energy, and cannot be compared between
+  phones: the Xiaomi Pad charges neither the CPU time nor the audio. The battery level says nothing, the phones were
+  charging.
+- "Alive" is one check of the service per minute. 3-Macaw Speech recorded for the whole half hour on all four
+  (batterystats `Audio` 30 min, `AudioIn` actual 1800 s) and still did at the end, but no word was played afterwards:
+  that it would still have heard one is not shown.
+- Wakes are counted from the app's log. On the Xiaomi Pad that log is known to work (it showed the hits while another
+  phone played the words). On OnePlus, which drops log lines, it showed nothing in that situation: its 0 is not a
+  reliable count. For the two Sony phones the log was not checked against a known hit.
+
+### Runs that do not count
+
+- XQ-AT72, the first acoustic round: behind a lock screen with a password, all counts 0 (recorder peak 0), then the
+  process ended. The cases reported PASS. The script now refuses a locked phone.
+- OnePlus, the first final round: the test APK waited for an installation prompt and timed out.
+- XQ-AT72, the first `kill` round: `run-as` was not allowed to signal the process, so nothing had been ended.
+- XQ-AT72, the first restart (above).
+
+## Known limits
+
+- The listener hears nothing while another app records; it waits and hears again afterwards. A call is expected to
+  do the same and was not tried.
+- A dead 3-Macaw Speech process ends the session and stops the listener with a note; the switch stays on.
+- XQ-DQ72 has no notification permission for 3-Stone AI: the listener ran there without a visible notification.
+- When AutoJs6's own process dies while 3-Stone AI holds a stable reference to its provider, Android ends 3-Stone AI too
+  ("depends on provider ... in dying proc"), and the listener with it (existing behavior, 1.9.0 as well).

@@ -3345,8 +3345,7 @@ class ChatActivity : ConfiguredActivity() {
             return null
         }
         checkNotNull(target)
-        val promptText = (promptOverride ?: input.text.toString()).trim()
-            .take(ChatConversationPolicy.MAXIMUM_INPUT_CHARACTERS)
+        val promptText = ChatTurns.prompt(promptOverride ?: input.text.toString())
         val messageBeingEdited = editingMessageId
         // An edited or regenerated message keeps its attachments; a voice turn carries none (P4).
         val promptAttachments = when {
@@ -3392,19 +3391,9 @@ class ChatActivity : ConfiguredActivity() {
         }
         stopReading()
 
-        val userMessage = ChatMessage(
-            id = allocateMessageId(),
-            role = ChatMessageRole.USER,
-            text = promptText,
-            attachments = promptAttachments,
-        )
-        val assistantMessage = ChatMessage(
-            id = allocateMessageId(),
-            role = ChatMessageRole.ASSISTANT,
-            text = "",
-            status = ChatMessageStatus.GENERATING,
-            target = ConversationTargetSnapshot.from(target),
-        )
+        val turn = ChatTurns.begin(promptText, promptAttachments, target, ::allocateMessageId)
+        val userMessage = turn.user
+        val assistantMessage = turn.reply
         activeAssistantMessageId = assistantMessage.id
         isGenerating = true
         if (editedTurn != null) {
@@ -3441,18 +3430,15 @@ class ChatActivity : ConfiguredActivity() {
         renderEmptyState()
         persistConversationNow()
         generationCoordinator.start(
-            ChatTurnRequest(
+            ChatTurns.request(
                 conversationId = currentConversationId,
-                assistantMessageId = assistantMessage.id,
+                turn = turn,
                 target = target,
-                executionProfileId = target.chatExecutionProfileId(),
-                prompt = promptText,
                 transcript = messages.toList(),
                 contextState = conversationContextState,
                 settings = uiSettings,
-                effort = conversationEffort(target),
-                fast = conversationFast(target),
-                promptAttachments = promptAttachments,
+                effortOverride = conversationEffortOverride,
+                fastOverride = conversationFastOverride,
             ),
         )
         return assistantMessage.id
@@ -4185,8 +4171,7 @@ class ChatActivity : ConfiguredActivity() {
     }
 
     private fun isTargetReady(target: AiTarget?): Boolean =
-        targetCatalogAvailability == TargetCatalogAvailability.READY &&
-            target?.configured == true && target.available && target.capabilities.streaming
+        targetCatalogAvailability == TargetCatalogAvailability.READY && ChatTurns.ready(target)
 
     private fun targetSummary(snapshot: ConversationTargetSnapshot): String =
         generationText.targetSummary(snapshot)
@@ -4760,11 +4745,11 @@ class ChatActivity : ConfiguredActivity() {
 
     /** Effort sent with the next turn: the conversation choice or the profile default, if supported. */
     private fun conversationEffort(target: AiTarget): GenerationEffort? =
-        if (target.capabilities.effortLevels.isEmpty()) null else conversationEffortOverride ?: target.defaultEffort
+        ChatTurns.effort(target, conversationEffortOverride)
 
     /** Fast mode sent with the next turn: the conversation choice or the profile default, if supported. */
     private fun conversationFast(target: AiTarget): Boolean? =
-        if (!target.capabilities.fastMode) null else conversationFastOverride ?: target.defaultFast
+        ChatTurns.fast(target, conversationFastOverride)
 
     private fun messagesForSavedState(): List<ChatMessage> {
         val retained = ArrayList<ChatMessage>()

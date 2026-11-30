@@ -98,6 +98,8 @@ class ServiceDetailDeviceTest {
             waitUntil("keeping the changes closes only the question") { onMain { dialogButton(title, discard) == null } }
             assertEquals(NAME, onMain { activityField(scenario, R.string.online_ai_profile_name).text.toString() })
 
+            // The dialog's views are gone before its window is: a Back sent right away reaches the closing dialog.
+            waitUntil("the page has the focus again") { onActivity(scenario) { it.hasWindowFocus() } }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             waitUntil("the question comes back") { onMain { dialogButton(title, discard) != null } }
             onMain { checkNotNull(dialogButton(title, discard)).performClick() }

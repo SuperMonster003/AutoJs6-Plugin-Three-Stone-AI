@@ -8,6 +8,16 @@ the androidTest APK built with -PreleaseAbiSmoke=true (WAKE discovery, INFO Bind
 installed version, AI provider caller check, model manager runtime notice). Prints one line
 per step and uninstalls the test APK afterwards, because it carries an exported fake
 recognizer. See docs/dev/32-bit-compatibility-2026-09-29.md.
+
+--state compares the data before and after the install (and the dictation), read by the test APK in the app's own process
+(run-as is refused on a release build, which is why device_instrumentation_gate.py cannot compare there): documents,
+preference entries, model files and the number of attachments. Only same / changed per item is printed; preference
+entries a new version adds count as kept.
+
+--dictation adds one live dictation on the release APK (roadmap P6-8) on a phone with 3-Macaw Speech, its recognition
+model and AutoJs6: the chat page's microphone is pressed, en.wav of the test APK plays through the phone's speaker, the
+text appears in the input box (only its length and CER are printed) and the second press ends it. It makes sound, so
+ask first; the media volume is raised to --min-volume percent only when lower and restored.
 """
 
 import argparse
@@ -46,6 +56,29 @@ def result_values(output):
     return dict(re.findall(r"^INSTRUMENTATION_RESULT: (\w+)=(.*?)\s*$", output, re.MULTILINE))
 
 
+def compare_states(before, after):
+    """One line per item: same, or what is different; True when everything recorded before is unchanged."""
+    passed = True
+    for key in sorted(set(before) | set(after)):
+        old, new = before.get(key), after.get(key)
+        if key.startswith("prefs "):
+            old, new = old or {}, new or {}
+            changed = sorted(entry for entry in old if new.get(entry) != old[entry])
+            added = sorted(set(new) - set(old))
+            same = not changed
+            detail = "same" if same else f"CHANGED {', '.join(changed)}"
+            detail += f" ({len(old)} entries)" + (f", added {', '.join(added)}" if added else "")
+        else:
+            # A document that was only written again has another digest but the same content.
+            rewritten = key + " (content)" in before and before[key + " (content)"] == after.get(key + " (content)")
+            same = old == new or rewritten
+            detail = "same" if old == new else "rewritten with the same content" if rewritten else "CHANGED"
+            detail += " (absent)" if old in ("", 0, None) and old == new else ""
+        passed &= same
+        print(f"  {'same' if same else 'DIFF'} {key}: {detail}")
+    return passed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
@@ -56,6 +89,10 @@ def main():
     parser.add_argument("--test-apk", type=Path,
                         default=ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
     parser.add_argument("--keep-test-apk", action="store_true")
+    parser.add_argument("--state", action="store_true", help="compare the app data before and after")
+    parser.add_argument("--dictation", action="store_true",
+                        help="also dictate one sentence played through the speaker (sound; ask first)")
+    parser.add_argument("--min-volume", type=int, default=70, help="--dictation: lowest media volume in percent")
     parser.add_argument("--force", action="store_true",
                         help="run even when another app is in the foreground")
     args = parser.parse_args()
@@ -104,13 +141,41 @@ def main():
 
     force_32 = abi in BITS_32 and any(item not in BITS_32 | {"armeabi"} for item in abis)
     abi_option = ["--abi", abi] if force_32 else []
-    adb("install", "-r", *abi_option, apk)
+
+    def first_install_time():
+        found = re.search(r"firstInstallTime=(.+)", shell("dumpsys", "package", PACKAGE, check=False))
+        return found.group(1).strip() if found else None
+
+    def read_state():
+        # Twice: the first start after an install may still write its defaults.
+        for _ in range(2):
+            output = shell("am", "instrument", *abi_option, "-w", "-r", "-e", "state", "true", RUNNER, timeout=300)
+        found = re.search(r"^INSTRUMENTATION_RESULT: state=(\{.*\})\s*$", output, re.MULTILINE)
+        if not found:
+            raise RuntimeError(f"the state cannot be read: {result_values(output).get('failure', 'no result')[:300]}")
+        return json.loads(found.group(1))
+
+    installed_at = first_install_time()
+    state_before = None
+    if args.state:
+        adb("install", "-r", "-t", args.test_apk)
+        state_before = read_state()
+        print(f"recorded the state before the install: {len(state_before)} items")
+    try:
+        adb("install", "-r", *abi_option, apk)
+    except BaseException:
+        if args.state and not args.keep_test_apk:
+            adb("uninstall", TEST_PACKAGE, check=False)
+        raise
     installed = shell("dumpsys", "package", PACKAGE, check=False)
     code = re.search(r"versionCode=(\d+)", installed)
     primary = re.search(r"primaryCpuAbi=(\S+)", installed)
     installed_code = int(code.group(1)) if code else -1
     ok = installed_code == artifact["versionCode"]
     print(f"{'PASS' if ok else 'FAIL'} install versionCode={installed_code} primaryCpuAbi={primary.group(1) if primary else '?'}")
+    if installed_at:
+        ok &= first_install_time() == installed_at
+        print(f"{'PASS' if first_install_time() == installed_at else 'FAIL'} firstInstallTime unchanged ({installed_at})")
     if not ok:
         return 1
 
@@ -130,6 +195,26 @@ def main():
         print(f"{'PASS' if all_passed else 'FAIL'} smoke {detail}")
         if values.get("failure"):
             print("  " + values["failure"][:300])
+        if args.state:
+            same = compare_states(state_before, read_state())
+            all_passed = all_passed and same
+            print(f"{'PASS' if same else 'FAIL'} data compared with before the install")
+        if args.dictation:
+            state_before = read_state() if args.state else None
+            output = shell("am", "instrument", *abi_option, "-w", "-r", "-e", "dictation", "true",
+                           "-e", "minVolume", args.min_volume, RUNNER, timeout=300)
+            values = result_values(output)
+            dictated = values.get("liveDictation") == "passed"
+            all_passed = all_passed and dictated
+            detail = " ".join(f"{key}={values.get(key)}" for key in (
+                "readyMillis", "firstTextMillis", "characters", "cer", "volume", "volumeRestored"))
+            print(f"{'PASS' if dictated else 'FAIL'} live dictation {detail}")
+            if values.get("failure"):
+                print("  " + values["failure"][:300])
+            if args.state:
+                same = compare_states(state_before, read_state())
+                all_passed = all_passed and same
+                print(f"{'PASS' if same else 'FAIL'} data compared with before the dictation")
     finally:
         if not args.keep_test_apk:
             # The test APK carries an exported fake recognizer; never leave it in system choosers.

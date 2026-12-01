@@ -1,10 +1,10 @@
-# Resident listening smoke test (P6-4, 2026-11-30)
+# Resident listening smoke test (P6-4, 2026-11-30; P6-5, 2026-12-01)
 
 Roadmap section 10, P6-4 (D15, D27, D28, D30 - D32, D39, D202, D203, D207, D210, D214, D234 - D237): the
 switch on the voice settings page, the resident service with a background wake session of 3-Macaw Speech
 (speech contract v3), the settings (wake words, sensitivity, listening time, only while charging), the
-exclusion with other resident listeners, the settings alias and the resume reminder. A hit only updates the
-notification; the conversation after it is P6-5.
+exclusion with other resident listeners, the settings alias and the resume reminder. The conversation after a hit
+(P6-5) has a section of its own at the end.
 
 ## Commands
 
@@ -167,6 +167,7 @@ at "medium", then the same without it (baseline). One run each. How much was spo
 - Wakes are counted from the app's log. On the Xiaomi Pad that log is known to work (it showed the hits while another
   phone played the words). On OnePlus, which drops log lines, it showed nothing in that situation: its 0 is not a
   reliable count. For the two Sony phones the log was not checked against a known hit.
+- Repeated for P6-5 with a word at the end and a count from the listener itself: see "Screen off, then a word" below.
 
 ### Runs that do not count
 
@@ -184,3 +185,100 @@ at "medium", then the same without it (baseline). One run each. How much was spo
 - XQ-DQ72 has no notification permission for 3-Stone AI: the listener ran there without a visible notification.
 - When AutoJs6's own process dies while 3-Stone AI holds a stable reference to its provider, Android ends 3-Stone AI too
   ("depends on provider ... in dying proc"), and the listener with it (existing behavior, 1.9.0 as well).
+
+# The conversation after a wake word (P6-5, 2026-12-01)
+
+D33, D206, D211 - D213, D238 - D243, Q101: a hit opens the chat or is answered by the service without a screen, the
+next one within five minutes continues the conversation, a wake word during the answer interrupts it, and a local
+engine that nobody uses is given back while the listener runs.
+
+## Commands
+
+```powershell
+py .python/device_resident_check.py --serial <serial> --only conversation
+py .python/device_resident_check.py --serial <serial> --only background --screen off --words <directory>
+py .python/device_resident_check.py --serial <serial> --only background --screen on --words <directory>
+py .python/device_resident_check.py --serial <serial> --only chat interrupt echo ignored --words <directory>
+py .python/device_resident_check.py --serial <serial> --only open --count 5 --words <directory>
+py .python/device_resident_check.py --serial <serial> --only rest --minutes 30 --words <directory>
+py .python/device_resident_check.py --serial <serial> --only engine
+```
+
+`conversation` (`ResidentConversationDeviceTest`) and `engine` make no sound; the others play through the speaker, so
+the maintainer is asked first. `--words` is a directory of recorded wake words (`word0-*.wav`, `word1-*.wav`) and,
+for `hits`, of sentences that must not wake it (`other*-*.wav`). Except in `engine` the target is a scripted one: no
+request leaves the phone and no model is needed. Hits are counted in the process (the case) or read from
+`dumpsys activity service` of the listener (`open`, `idle`), not from the log. `rest` is `idle` in the instrumented app:
+on a phone with an online service `idle` and `open` would send what is said in the room after a hit.
+
+## Scripted conversation (`ResidentConversationDeviceTest`, 17 tests)
+
+A scripted 3-Macaw Speech, a scripted target and a silent reading engine. Without a screen: the sentence is sent and
+read, the next hit continues the same conversation; an unlocked phone without the overlay permission takes this
+path too; a wake word interrupts the waiting and the reading, the stopped reply is kept as stopped; a sentence being
+read that says the wake word does not interrupt itself; a chat that opens takes the answer over; nothing is sent
+while another reply is generated or without a target, and the notification says why; "Stop" ends the turn only and
+"Open" opens its conversation; neither the notification nor its public version holds the sentence or the answer; the
+listening time ends after the conversation. In the chat: it opens, takes the sentence and goes on as a voice
+conversation; a draft and another conversation that is shown are kept; a recreated activity keeps the round without
+repeating text; a wake word interrupts the voice conversation it began; a conversation from the microphone button
+and an answer that says the word ignore it; while another reply is generated the sentence stays in the input box;
+leaving the round keeps its text and drops the rest. The idle engine is given back once and loaded again. A chat whose
+query for the appearance of AutoJs6 does not return goes on after a second.
+
+| Device | API | Result |
+|---|---|---|
+| AVD_API_24 (x86, worker) | 24 | 16/16 (399, before the frozen AutoJs6 case was added) |
+| AVD_API_33 (x86_64, worker) | 33 | 16/16 (399) |
+| AVD_API_35_16K (x86_64, 16 KB pages, worker) | 35 | 16/16 (399) |
+| XQ-AT72 | 31 | 17/17 (400) |
+| XQ-DQ72 | 33 | 16/17, 1 skipped (400; the notification permission is not granted) |
+| OnePlus OPD2413 (ColorOS) | 35 | 16/17, 1 skipped (400; the same) |
+| Xiaomi Pad 23046RP50C (HyperOS) | 35 | 16/17, 1 skipped (400; the same), four runs |
+
+`ResidentListenerDeviceTest` passed 16/16 on the three emulators and on XQ-AT72, 15/16 with 1 skipped (the same reason)
+on the other phones. The instrumentation gate on AVD_API_33 with 400, with the dictation, 3-Macaw Speech and appearance
+classes added: 31 classes, 166 passed, 0 failed, 4 skipped. One early run of `ResidentListenerDeviceTest` on AVD_API_24
+ended after 13 tests without a failure, a crash or a drop box entry; six more runs were complete, the cause is not
+known. The script now counts such a run as failed.
+
+Found on the Xiaomi Pad: with 399 two to four of the chat cases failed in each of four complete runs ("the chat listens",
+"the chat thinks", nothing sent) and passed when run alone. HyperOS had frozen AutoJs6 in the background
+(`cgroup.freeze` 1), so the query for its appearance (`ContentResolver.call`) did not return, and a chat shows and sends
+a wake word's sentence only once the appearance is settled: a cold start may otherwise recreate it. Fixed in 7d6f2e1:
+a resumed chat waits one second and goes on with the stored appearance. The new case blocks that query; it fails on 399
+and passes on 400. With 400 and AutoJs6 frozen for the second half of the run the pad passed all of them.
+
+## The local engine after five idle minutes (Q101)
+
+Gemma 4 E2B, 48 output tokens, a scripted 3-Macaw Speech and a silent reading engine: milliseconds from the end of the
+sentence to the first sentence read. The idle time is shortened to 4 s for the test, so the model file is still in the
+page cache when it is loaded again; after real minutes it may not be, then "first" (a new process) is nearer.
+
+| Device | First | Engine in memory | Released and loaded again | Median difference |
+|---|---|---|---|---|
+| XQ-DQ72 | 3151 | 1997, 1113, 1153 | 1743, 1739, 1820 | 590 |
+| OnePlus | 2290 | 817, 776, 809 | 1387, 1376, 1164 | 567 |
+| Xiaomi Pad | 4234 | 1253, 1256, 1294 | 2111, 2176, 2049 | 855 |
+
+## Screen off, then a word
+
+On simulated battery power, all three phones at the same time in one room, so each hears the words of the one that ends
+before it: XQ-AT72 after 30 minutes (`idle`, the app without instrumentation, no model), XQ-DQ72 after 32 and OnePlus after
+34 (`rest`). Windows voices at 70 %.
+
+| Device | Hits while the screen was off | A word at the end | State at the end |
+|---|---|---|---|
+| XQ-AT72 | none in 1800 s | heard 2.2 s after the play (log), answered without a screen | dozing display |
+| XQ-DQ72 | 1 at 1814 s: the word of XQ-AT72 | heard, play 1 | light doze IDLE, deep IDLE_PENDING |
+| OnePlus | 1 at 1814 s and 1 at 1922 s: the words of the other two | heard, play 2 | deep doze IDLE |
+
+No false wake in 30 minutes on any of the three, with nobody speaking to them; how much was spoken in the room is not
+known. On XQ-AT72 the case itself reported an error: the player of the test APK had lost its completion callback, so
+only the first word was played and the result was read from the log. The player was fixed afterwards.
+
+## Not done yet
+
+With sound, waiting for the maintainer: five rounds of each path (`background` on and off, `chat`), three
+interruptions while waiting and while reading, `echo` and `ignored` on three phones (D212), `open`, the false wakes with
+the Windows voices (`hits`).

@@ -66,6 +66,7 @@ class ResidentConversationRealDeviceTest {
     private var tapped: TappedMacaw? = null
     private var savedVolume: Int? = null
     private var nextWord = 0
+    private var unplugged = false
 
     private val backend get() = environment.backend
     private val macaw get() = tapped!!
@@ -73,6 +74,7 @@ class ResidentConversationRealDeviceTest {
     @After
     fun restore() {
         if (!::environment.isInitialized) return
+        if (unplugged) environment.shell("dumpsys battery reset")
         backend.release()
         instrumentation.runOnMainSync { ResidentListener.turnOff(context) }
         SystemClock.sleep(500L)
@@ -275,6 +277,37 @@ class ResidentConversationRealDeviceTest {
         report("resident-ignored", values)
     }
 
+    /**
+     * The screen is off for `minutes`, then words are played until one is heard. The script's own `idle` does this without
+     * instrumentation, but with the targets of the phone: a hit while somebody talks would send what was said.
+     */
+    @Test
+    fun aWordAfterTheScreenWasOff() = listening("rest", warmUp = false) {
+        ResidentTestHooks.overlay = false
+        val minutes = arguments.getString("minutes")?.toDoubleOrNull() ?: 30.0
+        backend.reply = REPLY
+        unplugged = true
+        environment.shell("dumpsys battery unplug")
+        environment.shell("input keyevent KEYCODE_SLEEP")
+        waitFor("the screen is off") { !context.getSystemService(PowerManager::class.java).isInteractive }
+        val begin = SystemClock.elapsedRealtime()
+        var alive = true
+        while (alive && SystemClock.elapsedRealtime() - begin < minutes * 60_000) {
+            SystemClock.sleep(5_000L)
+            alive = ResidentMonitor.state != null
+        }
+        val values = linkedMapOf<String, Any?>("seconds" to (SystemClock.elapsedRealtime() - begin) / 1_000L, "alive" to alive)
+        values["wakesDuring"] = macaw.hits.map { (it - begin) / 1_000L }.joinToString(",").ifEmpty { "none" }
+        val dozing = environment.shell("dumpsys deviceidle get light").trim() + "/" + environment.shell("dumpsys deviceidle get deep").trim()
+        values["doze"] = dozing
+        waitFor("the listener waits", 60_000L) { ResidentMonitor.state == ResidentState.WAITING }
+        values["heardAfterwards"] = runCatching { "play ${hit()}" }.getOrElse { "no" }
+        values["screenOff"] = !context.getSystemService(PowerManager::class.java).isInteractive
+        report("resident-rest", values)
+        assertTrue("The listener lives", alive)
+        assertTrue("A word is heard", values["heardAfterwards"] != "no")
+    }
+
     /** Q101: the time from the sentence to the first sound with the engine in memory and after it was released. No sound. */
     @Test
     fun theFirstAnswerAfterTheEngineWasReleased() {
@@ -393,7 +426,7 @@ class ResidentConversationRealDeviceTest {
         }
     }
 
-    private fun listening(name: String, block: () -> Unit) {
+    private fun listening(name: String, warmUp: Boolean = true, block: () -> Unit) {
         assumeTrue("not asked for", case == name)
         assertTrue("another resident listener is on", ResidentListener.others(context).isEmpty())
         existing = history.loadAll().map(StoredConversation::id).toSet()
@@ -422,8 +455,10 @@ class ResidentConversationRealDeviceTest {
             ResidentTestHooks.plugin = macaw
             turnOn(scenario)
             // The first play after a silence may start late on some outputs; it is not measured.
-            onMain { speaker.play(sentence) }
-            SystemClock.sleep(VoiceTestAudio.SENTENCE_MILLIS + 1_500L)
+            if (warmUp) {
+                onMain { speaker.play(sentence) }
+                SystemClock.sleep(VoiceTestAudio.SENTENCE_MILLIS + 1_500L)
+            }
         }
         waitFor("no screen is left") { !application.screenVisible }
         block()

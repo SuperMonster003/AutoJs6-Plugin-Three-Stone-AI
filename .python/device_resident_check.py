@@ -23,6 +23,9 @@
                  five rounds without a screen (--screen off: behind the lock screen), five rounds in the chat that the wake
                  word opens, wake words that interrupt the waiting and the reading, twenty answers read at --read-volume
                  percent that must not interrupt themselves, and answers that say a wake word. Plays sound: ask first.
+--only rest      the screen off for --minutes on simulated battery power in the instrumented app with the scripted target, then
+                 one wake word, needs --words: for phones with an online service, where --only idle could send what is said
+                 in the room after a hit.
 --only engine    a model on the phone: the first answer with the engine in memory and after its release (Q101). No sound.
 --only open      enables the listener and leaves the chat; a wake word played by the test APK's own process, without
                  instrumentation, must open the chat over the launcher (--count times). Nothing is said and sent. Plays
@@ -63,6 +66,7 @@ REAL = {
     "interrupt": ("wakeWordsInterrupt", "resident-interrupt"),
     "echo": ("answersDoNotInterruptThemselves", "resident-echo"),
     "ignored": ("answersWithTheWakeWordAreNotInterrupted", "resident-ignored"),
+    "rest": ("aWordAfterTheScreenWasOff", "resident-rest"),
     "engine": ("theFirstAnswerAfterTheEngineWasReleased", "resident-engine"),
 }
 SERVICE = PACKAGE + "/.speech.ResidentListenerService"
@@ -121,7 +125,10 @@ class Device:
 
     def play(self, name, volume):
         """Plays a pushed file in the test APK's own process; returns when it ended."""
-        return "result=1" in self.shell(f"am broadcast -n {PLAYER} --es file {name} --ei volume {volume}", timeout=60)
+        try:
+            return "result=1" in self.shell(f"am broadcast -n {PLAYER} --es file {name} --ei volume {volume}", timeout=60)
+        except subprocess.TimeoutExpired:
+            return False
 
     def resumed(self):
         found = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[:=].*?(\S+/\S+)",
@@ -235,10 +242,11 @@ def idle(device, options):
     level_before = re.search(r"level: (\d+)", device.shell("dumpsys battery")).group(1)
     try:
         device.wake_screen(False)
-        alive = []
+        alive, counted = [], []
         while time.time() - begin < options.minutes * 60:
             time.sleep(min(60, max(1, options.minutes * 60 - (time.time() - begin))))
             alive.append(device.running())
+            counted.append(device.wakes())
             if not options.baseline and not alive[-1]:
                 print(f"  the listener was gone after {int(time.time() - begin)} s")
                 break
@@ -256,7 +264,8 @@ def idle(device, options):
         log.terminate()
     log = log.communicate()[0].decode("utf-8", errors="replace")
     print(f"  seconds={seconds} aliveChecks={sum(alive)}/{len(alive)} wakes={log.count('Wake word heard')} "
-          f"recording={recording} level={level_before}->{level_after} wakesDuring={wakes_during} heardAfterwards={heard}")
+          f"recording={recording} level={level_before}->{level_after} wakesDuring={wakes_during} heardAfterwards={heard} "
+          f"minutesWithAWake={[minute + 1 for minute, n in enumerate(counted) if n > (counted[minute - 1] if minute else 0)] or 'none'}")
     for name, package, text in (("stone", PACKAGE, stats), ("macaw", MACAW_PACKAGE, macaw)):
         print(f"  {name}: {battery(device, package, text)}")
     estimate = re.search(r"Capacity: ([\d.]+), Computed drain: ([\d.]+), actual drain: ([\d.-]+)", stats)
@@ -453,6 +462,8 @@ def main():
                 extra = dict(words, residentCase=case, minVolume=options.min_volume, readVolume=options.read_volume)
                 if options.rounds:
                     extra["count"] = options.rounds
+                if case == "rest":
+                    extra["minutes"] = options.minutes
                 if case == "background":
                     extra["screen"] = options.screen
                     receipt += "-" + options.screen

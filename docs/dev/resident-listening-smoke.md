@@ -279,6 +279,19 @@ only the first word was played and the result was read from the log. The player 
 
 ## Not done yet
 
-With sound, waiting for the maintainer: five rounds of each path (`background` on and off, `chat`), three
-interruptions while waiting and while reading, `echo` and `ignored` on three phones (D212), `open`, the false wakes with
-the Windows voices (`hits`).
+The maintainer decided on 2026-12-01 not to play sound in this round. So these have not been done with the real 3-Macaw
+Speech and a real reading engine, and `ResidentConversationRealDeviceTest` has run on a phone for `rest` and `engine`
+only, `open` not at all:
+
+- five rounds of each path in a row (`background` with the screen on and off, `chat`),
+- three interruptions each while waiting and while reading (`interrupt`),
+- how many of twenty answers interrupt themselves at 70 % (`echo`, D212) and whether an answer that says a wake word is
+  ignored (`ignored`), on three phones,
+- the chat that opens over the launcher without instrumentation (`open`); needs the overlay permission, and a quiet room
+  on a phone with an online service,
+- the false wakes with the Windows voices (`hits`),
+- the notification cases of the scripted conversation and of the listener on API 33 and later (the permission was not
+  granted; they passed on XQ-AT72 and on the emulators).
+
+The official 1.9.0 package declares neither the notification nor the overlay permission: installing it over a debug build
+takes both grants away.

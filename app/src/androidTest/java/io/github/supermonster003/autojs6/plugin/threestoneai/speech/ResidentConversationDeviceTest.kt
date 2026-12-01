@@ -3,7 +3,9 @@ package io.github.supermonster003.autojs6.plugin.threestoneai.speech
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
@@ -14,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import io.github.supermonster003.autojs6.plugin.threestoneai.AppConfiguration
+import io.github.supermonster003.autojs6.plugin.threestoneai.AutoJs6HostSettingsClient
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatActivity
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatMessage
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatMessageStatus
@@ -38,6 +41,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * P6-5 on a device with a scripted 3-Macaw Speech, a scripted target and a silent speech engine: what follows a wake
@@ -549,6 +554,37 @@ class ResidentConversationDeviceTest {
             session.hit()
             waitFor("the round is dropped") { session.finishes.toList() == listOf(true, true) }
             assertEquals(VoicePhase.SPEAKING, phase(scenario))
+        }
+    }
+
+    /** The query blocks as long as the system keeps AutoJs6 frozen (HyperOS does, in the background). */
+    @Test
+    fun aChatThatWaitsForTheAppearanceOfAFrozenHostGoesOn() = listening {
+        val frozen = CountDownLatch(1)
+        AutoJs6HostSettingsClient.refresh(
+            object : ContextWrapper(context) {
+                override fun getApplicationContext(): Context = this
+                override fun getPackageManager(): PackageManager {
+                    frozen.await(60L, TimeUnit.SECONDS)
+                    return super.getPackageManager()
+                }
+            },
+        ) {}
+        try {
+            ResidentTestHooks.unlocked = true
+            environment.launchChat().use { scenario ->
+                session.hit()
+                waitFor("the chat listens") { phase(scenario) == VoicePhase.LISTENING }
+                session.partial("what")
+                waitFor("the round shows") { text(scenario) == "what" }
+                session.end("what time is it")
+                waitFor("the sentence is sent") { backend.prompts.toList() == listOf("what time is it") }
+                frozen.countDown()
+                waitFor("the answer is read and listened to") { source.sessions.size == 1 }
+                assertEquals(1, backend.prompts.size)
+            }
+        } finally {
+            frozen.countDown()
         }
     }
 

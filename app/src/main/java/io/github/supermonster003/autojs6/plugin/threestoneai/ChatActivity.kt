@@ -313,6 +313,9 @@ class ChatActivity : ConfiguredActivity() {
     private lateinit var voiceCommandStore: VoiceCommandStore
     private var voiceCommandCheckPending = false
     private var appearanceSettled = false
+
+    /** A frozen AutoJs6 answers much later or never; what waits for its appearance then goes on with the stored one. */
+    private val appearanceWait = Runnable { if (!appearanceSettled) onAppearanceSettled() }
     // A wake word of the resident listener (roadmap P6-5, D211): the round being dictated and its gray text.
     private var wakeTurn: WakeTurn? = null
     private var wakeComposer: LiveDictationComposer? = null
@@ -812,9 +815,11 @@ class ChatActivity : ConfiguredActivity() {
         refreshSpeechAvailability()
         refreshDrawerHistory()
         updateController.checkAutomaticallyIfDue()
+        mainHandler.postDelayed(appearanceWait, APPEARANCE_WAIT_MILLIS)
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(appearanceWait)
         appearanceSettled = false
         super.onPause()
     }
@@ -5045,6 +5050,9 @@ class ChatActivity : ConfiguredActivity() {
 
         /** A press while 3-Macaw Speech is still probed waits this long before it opens the sheet. */
         const val LIVE_DICTATION_PRESS_WAIT_MILLIS = 1_500L
+
+        /** How long a resumed chat waits for the appearance of AutoJs6 before it starts what waits for it. */
+        const val APPEARANCE_WAIT_MILLIS = 1_000L
         const val SEARCH_DEBOUNCE_MILLIS = 150L
         const val NO_USAGE = -1L
         const val MAXIMUM_SAVED_MESSAGES = 48

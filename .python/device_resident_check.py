@@ -97,6 +97,11 @@ class Device:
                           self.shell("cmd media_session volume --stream 3 --get"))
         return f"{found.group(1)}/{found.group(2)}" if found else "unknown"
 
+    def set_volume(self, index):
+        self.shell(f"cmd media_session volume --stream 3 --set {index}")
+        if not self.volume().startswith(f"{index}/"):
+            self.shell(f"cmd audio set-volume 3 {index}")
+
     def output(self):
         found = re.search(r"- STREAM_MUSIC:.*?Devices: (\w+)", self.shell("dumpsys audio"), re.S)
         return found.group(1) if found else "unknown"
@@ -518,6 +523,10 @@ def main():
         device.shell(f"rm -rf {REMOTE}")
         device.uninstall_test(options.keep_test)
     after = device.volume()
+    if after != before and before != "unknown":
+        # A speaker in the app could not lower it again without a screen (ColorOS 15).
+        device.set_volume(int(before.split("/")[0]))
+        print(f"  the volume was {after}, set back to {device.volume()}")
     print(f"AFTER volume={after} volumeUnchanged={before == after} running={device.running()} "
           f"listeners={device.listeners() or 'none'} notifications={device.notifications()}")
     print("PASS" if passed else "FAIL")

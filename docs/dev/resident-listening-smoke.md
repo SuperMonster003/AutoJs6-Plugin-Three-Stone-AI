@@ -277,21 +277,67 @@ No false wake in 30 minutes on any of the three, with nobody speaking to them; h
 known. On XQ-AT72 the case itself reported an error: the player of the test APK had lost its completion callback, so
 only the first word was played and the result was read from the log. The player was fixed afterwards.
 
-## Not done yet
+## With sound (2026-12-02)
 
-The maintainer decided on 2026-12-01 not to play sound in this round. So these have not been done with the real 3-Macaw
-Speech and a real reading engine, and `ResidentConversationRealDeviceTest` has run on a phone for `rest` and `engine`
-only, `open` not at all:
+XQ-AT72 (API 31, 3-Macaw Speech 1.6.1 build 196), XQ-DQ72 (API 33, 1.6.3) and OnePlus (API 35, ColorOS, 1.6.3), debug APK
+400, one phone at a time in a quiet room. The words are the Windows voices of the P6-4 table, played by the test APK at
+70 % media volume; the sentence is the first one of `en.wav`. Answers are read by 3-Macaw Speech's engine on all three,
+at 70 % where a case names a reading volume. The target is the scripted one except in `open`.
 
-- five rounds of each path in a row (`background` with the screen on and off, `chat`),
-- three interruptions each while waiting and while reading (`interrupt`),
-- how many of twenty answers interrupt themselves at 70 % (`echo`, D212) and whether an answer that says a wake word is
-  ignored (`ignored`), on three phones,
-- the chat that opens over the launcher without instrumentation (`open`); needs the overlay permission, and a quiet room
-  on a phone with an online service,
-- the false wakes with the Windows voices (`hits`),
-- the notification cases of the scripted conversation and of the listener on API 33 and later (the permission was not
-  granted; they passed on XQ-AT72 and on the emulators).
+Rounds in a row (`background`, `chat`): every sentence was sent and read, all in one conversation.
+
+| Device | Without a screen, screen on | Without a screen, locked | In the chat opened over the launcher |
+|---|---|---|---|
+| XQ-AT72 | 5/5 | 5/5 | 5/5 (opened 220 ms after the hit) |
+| XQ-DQ72 | 5/5 | 5/5 | 5/5 (157 ms) |
+| OnePlus | 5/5 | 5/5 | 5/5 (131 ms) |
+
+From the end of the sentence the scripted answer was sent after 1.1 - 2.1 s (the end of the round: 3-Macaw Speech waits for
+1.2 s of silence) and its first sentence sounded after 1.3 - 2.9 s; the first round of a run is the slowest. 26 of the 30
+rounds without a screen needed one play of the wake word, the other four two or three (XQ-DQ72 and OnePlus).
+
+Interruptions (`interrupt`): a wake word while the answer is waited for, and while it is read, until three of each
+interrupted or four times as many plays.
+
+| Device | While waiting | While reading |
+|---|---|---|
+| XQ-AT72 | 3 of 3 plays | 2 of 12 plays |
+| XQ-DQ72 | 3 of 3 plays | 3 of 4 plays |
+| OnePlus | 3 of 3 plays | 3 of 6 plays |
+
+Every hit stopped the reading and the reply and listened at once; a reply stopped while waited for is kept as stopped.
+While reading, the word comes from the same speaker as the answer, mixed with it: worse than a person across the room,
+and still the only setup that can be repeated. XQ-AT72 has the older 3-Macaw Speech. Registered as Q102.
+
+The answer must not interrupt itself (D212): twenty answers without a wake word read at 70 %, and ten that say one.
+
+| Device | False interruptions | Answers with a wake word: heard / interrupted | Mean reading time |
+|---|---|---|---|
+| XQ-AT72 | 0/20 | 3/10 / 0/10 | 10.2 s |
+| XQ-DQ72 | 0/20 | 7/10 / 0/10 | 4.6 s |
+| OnePlus | 0/20 | 4/10 / 0/10 | 3.1 s |
+
+None above 1 of 20, so no decision is due for D212. "Heard" means the listener reported the word of the answer; each such
+hit was ignored and its round ended at once.
+
+False wakes with the Windows voices (`hits`, "medium", 20 plays of each wake word and 20 other sentences, two voices each):
+
+| Device | "小石小石" | "Hey Stone" | Other sentences |
+|---|---|---|---|
+| XQ-AT72 | 20/20 | 20/20 | 0/20 |
+| XQ-DQ72 | 20/20 | 18/20 | 0/20 |
+| OnePlus | 20/20 | 19/20 | 0/20 |
+
+The chat opened over the launcher by the app itself (`open`, no instrumentation, the overlay permission granted by the
+maintainer, the phone's own targets; nothing was said after the word, so nothing was sent): 5/5 on each phone, every hit
+routed to the chat at the first play. The notification cases with the permission granted on XQ-DQ72 and OnePlus:
+`theNotificationStopsTheTurnAndShowsNoText` and `theSwitchIsTheComponentState` passed.
+
+Runs that do not count: on OnePlus the first `interrupt`, `echo` and `ignored` read at 33 of 160 instead of 70 %:
+ColorOS 15 ignores `setStreamVolume` and `cmd media_session volume` of an app without a screen, only `cmd audio
+set-volume` is applied. The test and the script now fall back to it, and the script sets the volume back when a case
+leaves it changed. The first `chat` run on XQ-DQ72 failed because the case had not allowed the instrumented app to open a
+screen from the background.
 
 The official 1.9.0 package declares neither the notification nor the overlay permission: installing it over a debug build
 takes both grants away.

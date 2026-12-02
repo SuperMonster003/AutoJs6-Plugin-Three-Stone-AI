@@ -87,7 +87,7 @@ class ResidentConversationRealDeviceTest {
         ResidentTestHooks.engineIdleMillis = null
         FakeSpeechEngine.uninstall()
         connection?.let(context::unbindService)
-        savedVolume?.let { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
+        savedVolume?.let(::setVolume)
         environment.close()
         instrumentation.runOnMainSync { WakeInbox.continuity.forget() }
         saved?.let(store::write)
@@ -133,6 +133,8 @@ class ResidentConversationRealDeviceTest {
     /** The wake word opens the chat over the launcher; five sentences in its voice conversation, then silence. */
     @Test
     fun roundsInTheChat() = listening("chat") {
+        // Instrumentation may open a screen from the background; `open` checks that with the app's own permission.
+        ResidentTestHooks.overlay = true
         environment.shell("input keyevent KEYCODE_HOME")
         SystemClock.sleep(1_500L)
         backend.reply = REPLY
@@ -508,9 +510,17 @@ class ResidentConversationRealDeviceTest {
         val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (percent != null) {
             savedVolume = before
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (max * percent + 99) / 100, 0)
+            setVolume((max * percent + 99) / 100)
         }
         return "${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/$max (was $before)"
+    }
+
+    /** ColorOS 15 ignores the app's own call and `media_session` while the app has no screen; `cmd audio` is applied. */
+    private fun setVolume(index: Int) {
+        val stream = AudioManager.STREAM_MUSIC
+        audio.setStreamVolume(stream, index, 0)
+        if (audio.getStreamVolume(stream) != index) environment.shell("cmd media_session volume --stream $stream --set $index")
+        if (audio.getStreamVolume(stream) != index) environment.shell("cmd audio set-volume $stream $index")
     }
 
     private fun audioPlaying(): Boolean = ResidentMonitor.state == ResidentState.SPEAKING

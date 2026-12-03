@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 31,
-  "updatedAtEpochMillis": 1796158575285,
+  "revision": 32,
+  "updatedAtEpochMillis": 1796263571465,
   "providers": {
     "openai": {
       "defaultModelId": "gpt-5.6-sol",
@@ -116,11 +116,11 @@
         "moonshotai/kimi-k2.7-code",
         "moonshotai/kimi-k2.6",
         "moonshotai/kimi-k2.5",
+        "z-ai/glm-5.4",
         "z-ai/glm-5.3-flashx-legal",
         "z-ai/glm-5.3-prime",
         "z-ai/glm-5.3-flashx",
         "z-ai/glm-5.3-flash",
-        "z-ai/glm-5.3",
         "minimax/minimax-m3.1-flash",
         "minimax/minimax-m3",
         "minimax/minimax-m2.7",

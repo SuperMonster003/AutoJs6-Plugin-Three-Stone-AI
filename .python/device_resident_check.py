@@ -31,6 +31,22 @@
                  instrumentation, must open the chat over the launcher (--count times). Nothing is said and sent. Plays
                  sound: ask first.
 
+--only takeover  the real 3-Macaw Speech takes the microphone over while the listener waits (P6-6, D210, D245), needs --words:
+                 --takeover sheet (its voice input sheet), assistant (its assistant sheet, needs it as the default assistant;
+                 the text goes to the button of 3-Stone AI, one chat asks the scripted target)
+                 or recognizer (an activity of the test APK, which gets RECORD_AUDIO for the run, recognizing through its
+                 RecognitionService) or chat (the microphone button of the chat, a live dictation through its session);
+                 a wake word and a sentence played into it must be recognized there, not by the
+                 listener, which shows that it is paused and waits again afterwards. Plays sound: ask first.
+--only command   a VOICE_COMMAND like the one 3-Macaw Speech's assistant sends (D35) while the listener waits: one chat,
+                 the scripted target gets the text, the listener waits again and hears one wake word afterwards, needs
+                 --words. Plays sound: ask first.
+--only busy      3-Macaw Speech's assistant (the default assistant) opened while the listener records the question after
+                 a wake word: the sheet says the microphone is in use (SESSION_BUSY), the listener is not paused and
+                 hears the wake word afterwards (P6-6), needs --words. Plays sound: ask first.
+--only rival     the real other app's resident listener (--rival stove or macaw), turned on by the maintainer: the switch
+                 names it, stays off, explains it and opens that app's settings (P6-6). No sound.
+
 --only reboot    enables the listener, opens the chat (unless locked) and reboots the phone; after the user unlocked it (waits up to 15
                  minutes) the resume reminder is there, the listener is not, and opening the chat resumes it. Ask first.
 
@@ -68,7 +84,12 @@ REAL = {
     "ignored": ("answersWithTheWakeWordAreNotInterrupted", "resident-ignored"),
     "rest": ("aWordAfterTheScreenWasOff", "resident-rest"),
     "engine": ("theFirstAnswerAfterTheEngineWasReleased", "resident-engine"),
+    "takeover": ("macawTakesTheMicrophoneOver", "resident-takeover"),
+    "command": ("aVoiceCommandWhileTheListenerWaits", "resident-command"),
+    "busy": ("theAssistantWhileTheListenerRecords", "resident-busy"),
 }
+# Cases without sound among them.
+SILENT = ("engine",)
 SERVICE = PACKAGE + "/.speech.ResidentListenerService"
 ACTION = "org.autojs.plugin.speech.action.RESIDENT_LISTENER"
 STOVE_PACKAGE = "io.github.supermonster003.autojs6.plugin.three.stove.agent"
@@ -393,7 +414,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--only", nargs="+", choices=("listener", "conversation", "pause", "hits", "tune", "recorder", "idle", "kill", "reboot",
-                                                        "open", *REAL),
+                                                        "open", "rival", *REAL),
                         default=["listener"])
     parser.add_argument("--install", action="store_true", help="install the debug APK over the app (data kept)")
     parser.add_argument("--tests", default="", help="listener: comma separated method names")
@@ -403,6 +424,9 @@ def main():
     parser.add_argument("--rounds", type=int, help="background, chat, interrupt, echo, ignored, engine: how many")
     parser.add_argument("--read-volume", type=int, default=70, help="interrupt, echo, ignored: media volume while reading")
     parser.add_argument("--screen", choices=("on", "off"), default="off", help="background: the screen")
+    parser.add_argument("--takeover", nargs="+", choices=("sheet", "assistant", "recognizer", "chat"), default=["sheet"],
+                        help="takeover: how 3-Macaw Speech takes the microphone")
+    parser.add_argument("--rival", nargs="+", choices=("stove", "macaw"), default=["stove"], help="rival: the other app")
     parser.add_argument("--target-model", help="engine: the model's id, else the first one that is ready")
     parser.add_argument("--tts-engine", default=MACAW_PACKAGE)
     parser.add_argument("--rate", default="1.0")
@@ -458,8 +482,26 @@ def main():
                 tests = [name for name in options.tests.split(",") if name]
                 methods = ",".join(f"{CONVERSATION}DeviceTest#{name}" for name in tests) or CONVERSATION + "DeviceTest"
                 passed &= device.instrument(methods)
+            elif case == "takeover":
+                if device.output() != "speaker":
+                    print(f"FAIL the media stream plays on {device.output()}, not the phone's speaker")
+                    passed = False
+                    continue
+                if "recognizer" in options.takeover:
+                    device.shell(f"pm grant {PACKAGE}.test android.permission.RECORD_AUDIO")
+                for kind in options.takeover:
+                    passed &= device.instrument(f"{CONVERSATION}RealDeviceTest#macawTakesTheMicrophoneOver", **words,
+                                                residentCase="takeover", takeover=kind, minVolume=options.min_volume)
+                    print("  " + json.dumps(device.receipt(f"resident-takeover-{kind}"), ensure_ascii=False))
+                    device.wake_screen(True)
+            elif case == "rival":
+                for name in options.rival:
+                    package = {"stove": STOVE_PACKAGE, "macaw": MACAW_PACKAGE}[name]
+                    passed &= device.instrument(CLASS + "RealDeviceTest#anotherAppsListenerIsNamed", residentCase="rival",
+                                                rival=package)
+                    print("  " + json.dumps(device.receipt(f"resident-rival-{package.rsplit('.', 1)[-1]}")))
             elif case in REAL:
-                if case != "engine" and device.output() != "speaker":
+                if case not in SILENT and device.output() != "speaker":
                     print(f"FAIL the media stream plays on {device.output()}, not the phone's speaker")
                     passed = False
                     continue

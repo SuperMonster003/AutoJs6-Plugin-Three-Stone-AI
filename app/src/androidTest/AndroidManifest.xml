@@ -4,6 +4,13 @@
     <!-- ResidentRecorderActivity records in the test APK's own process; device_resident_check.py grants it there only. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- ResidentRecognizerActivity binds 3-Macaw Speech's recognition service (roadmap P6-6). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application>
         <!--
             Fake recognizer for the speech device tests (roadmap 10.5, P5-2). The shell may not toggle components
@@ -58,6 +65,15 @@
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <receiver
             android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRecorderActivity$Stop"
+            android:exported="true" />
+        <!-- Another app that recognizes through 3-Macaw Speech's recognition service, started by ResidentConversationRealDeviceTest. -->
+        <activity
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRecognizerActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <receiver
+            android:name="io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentRecognizerActivity$Stop"
             android:exported="true" />
         <!-- Plays a wake word without instrumentation (roadmap P6-5), sent by device_resident_check.py. -->
         <receiver

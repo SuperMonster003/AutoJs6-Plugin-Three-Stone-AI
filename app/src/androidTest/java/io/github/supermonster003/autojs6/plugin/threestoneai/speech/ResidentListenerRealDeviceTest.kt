@@ -1,5 +1,6 @@
 package io.github.supermonster003.autojs6.plugin.threestoneai.speech
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -8,12 +9,19 @@ import android.content.ServiceConnection
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.supermonster003.autojs6.plugin.threestoneai.R
+import io.github.supermonster003.autojs6.plugin.threestoneai.ResidentSettingsSection
 import io.github.supermonster003.autojs6.plugin.threestoneai.SpeechSettingsActivity
 import org.autojs.plugin.speech.api.ISpeechPlugin
 import org.autojs.plugin.speech.api.ISpeechSession
@@ -23,7 +31,9 @@ import org.autojs.plugin.speech.api.SpeechOptionKeys
 import org.autojs.plugin.speech.api.SpeechResultKeys
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -119,6 +129,52 @@ class ResidentListenerRealDeviceTest {
             }
             report("resident-pause", mapOf("rounds" to ROUNDS, "pausedMillis" to pauses.joinToString(","), "resumedMillis" to resumes.joinToString(",")))
         }
+    }
+
+    /**
+     * P6-6 with the real other app (`rival`, its package: 3-Stove Agent or 3-Macaw Speech), whose resident listener the
+     * maintainer turned on: the switch names it, stays off, explains why in a dialog and opens the other app's settings.
+     */
+    @Test
+    fun anotherAppsListenerIsNamed() {
+        assumeTrue("not asked for", case == "rival")
+        val rival = checkNotNull(arguments.getString("rival")) { "-e rival <package>" }
+        saved = store.read()
+        instrumentation.runOnMainSync { ResidentListener.turnOff(context) }
+        val found = ResidentListener.others(context).firstOrNull { it.packageName == rival }
+        assertNotNull("the resident listener of $rival is on", found)
+        val values = linkedMapOf<String, Any?>("rival" to rival.substringAfterLast('.'), "others" to ResidentListener.others(context).size)
+        ActivityScenario.launch<SpeechSettingsActivity>(Intent(context, SpeechSettingsActivity::class.java)).use { scenario ->
+            var opened: Context? = null
+            scenario.onActivity { activity -> opened = activity }
+            val page = checkNotNull(opened)
+            val conflict = page.getString(R.string.resident_conflict, found!!.label)
+            waitFor("the row names ${found.label}") { conflict in summary(scenario) }
+            SpeechDeviceReport.screenshot("resident-rival-${values["rival"]}-row")
+            scenario.onActivity { activity -> row(activity).performClick() }
+            var dialog: AlertDialog? = null
+            waitFor("a dialog shows") {
+                scenario.onActivity { activity -> dialog = activity.resident.dialog?.takeIf { it.isShowing } }
+                dialog != null
+            }
+            val message = onMain { dialog!!.findViewById<TextView>(android.R.id.message)!!.text.toString() }
+            assertEquals(page.getString(R.string.resident_conflict_message, found.label), message)
+            SpeechDeviceReport.screenshot("resident-rival-${values["rival"]}-dialog")
+            assertFalse("the switch stays off", ResidentListener.enabled(context))
+            assertNull("no listener runs", ResidentMonitor.state)
+            val open = page.getString(R.string.resident_conflict_open, found.label)
+            onMain {
+                val button = dialog!!.getButton(AlertDialog.BUTTON_POSITIVE)
+                assertEquals(open, button.text.toString())
+                button.performClick()
+            }
+            waitFor("the settings of ${found.label} open") { resumed().contains("$rival/") }
+            values["settingsOpened"] = resumed().substringAfter("$rival/").substringBefore(' ').substringBefore('}').substringAfterLast('.')
+            SpeechDeviceReport.screenshot("resident-rival-${values["rival"]}-settings")
+            shell("input keyevent KEYCODE_BACK")
+        }
+        values["switchOff"] = !ResidentListener.enabled(context)
+        report("resident-rival-${values["rival"]}", values)
     }
 
     /** How many of `count` spoken default wake words are heard, and how many other sentences wake it by mistake. */
@@ -338,6 +394,25 @@ class ResidentListenerRealDeviceTest {
     }
 
     // Helpers
+
+    private fun row(activity: Activity): View =
+        checkNotNull(activity.window.decorView.findViewWithTag<View>(ResidentSettingsSection.TAG_RESIDENT)) { "the resident row" }
+
+    private fun summary(scenario: ActivityScenario<SpeechSettingsActivity>): String {
+        var text = ""
+        scenario.onActivity { activity -> text = views(row(activity)).filterIsInstance<TextView>().joinToString("\n") { it.text } }
+        return text
+    }
+
+    private fun views(root: View): List<View> =
+        listOf(root) + if (root is ViewGroup) (0 until root.childCount).flatMap { views(root.getChildAt(it)) } else emptyList()
+
+    private fun shell(command: String): String {
+        val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    private fun resumed(): String = shell("dumpsys activity activities").lineSequence().filter { "ResumedActivity" in it }.joinToString("\n")
 
     private fun stopRecorder(): Int {
         val stopped = CountDownLatch(1)

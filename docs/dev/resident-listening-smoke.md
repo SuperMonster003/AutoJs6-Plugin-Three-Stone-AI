@@ -1,4 +1,4 @@
-# Resident listening smoke test (P6-4, 2026-11-30; P6-5, 2026-12-01)
+# Resident listening smoke test (P6-4, 2026-11-30; P6-5, 2026-12-01; P6-6, 2026-12-03)
 
 Roadmap section 10, P6-4 (D15, D27, D28, D30 - D32, D39, D202, D203, D207, D210, D214, D234 - D237): the
 switch on the voice settings page, the resident service with a background wake session of 3-Macaw Speech
@@ -341,3 +341,75 @@ screen from the background.
 
 The official 1.9.0 package declares neither the notification nor the overlay permission: installing it over a debug build
 takes both grants away.
+
+# 3-Macaw Speech takes the microphone over (P6-6, 2026-12-03)
+
+D35, D210, D245: while the listener waits, 3-Macaw Speech's own uses of the microphone pause the background wake session
+and resume it afterwards, without 3-Stone AI reopening it; a wake word during such a use is not heard. The ongoing
+notification (641) shows "Paused" meanwhile and "Waiting for the wake word" afterwards; no other notification is posted.
+While the listener records the question after a hit, 3-Macaw Speech refuses its assistant instead. Only one app may
+listen: the switch names the other one.
+
+## Commands
+
+```powershell
+py .python/device_resident_check.py --serial <serial> --only takeover --takeover sheet assistant recognizer chat --words <directory>
+py .python/device_resident_check.py --serial <serial> --only busy command --words <directory>
+py .python/device_resident_check.py --serial <serial> --only rival --rival stove
+py .python/device_resident_check.py --serial <serial> --only rival --rival macaw
+```
+
+`takeover`, `busy` and `command` (`ResidentConversationRealDeviceTest`) play sound and need the real 3-Macaw Speech as
+the default digital assistant; the target is a scripted one. `takeover` opens one of four things after a wake word whose
+round has ended, then plays a wake word and the first sentence of `en.wav`, which must be recognized there and not by the
+listener:
+
+- `sheet`: the voice input sheet of 3-Macaw Speech (`RECOGNIZE_SPEECH`, explicit intent as in 3-Stove Agent's
+  `--macaw-takeover`; roadmap (b)).
+- `assistant`: its assistant sheet (`KEYCODE_ASSIST`); the text goes to the button of 3-Stone AI, so one chat sends it
+  to the target (the long press of the power key, roadmap (a)).
+- `recognizer`: an activity of the test APK recognizing through its `RecognitionService` (the test APK gets
+  `RECORD_AUDIO` for the run).
+- `chat`: the microphone button of the chat, a live dictation through its session (P6-2; roadmap (c)).
+
+`busy` presses `KEYCODE_ASSIST` while the listener records after a hit, `command` sends a `VOICE_COMMAND` like the one the
+assistant sends while the listener waits. `rival` (`ResidentListenerRealDeviceTest#anotherAppsListenerIsNamed`) needs the
+other app's resident listener turned on by the maintainer; it makes no sound.
+
+## XQ-DQ72 (API 33, debug 403, 3-Macaw Speech 1.6.3 (204) as the default assistant, 3-Stove Agent 475)
+
+Media volume 9 of 30 raised to 70 % for the runs and set back after each; all four takeovers three times, the sheet once
+more on its own:
+
+| Takeover | Runs passed | Paused after (ms) | Resumed after the end (ms) | Dictation (ms) | Characters |
+|---|---|---|---|---|---|
+| sheet | 3 of 4 | 134 / 83 / 84 | 0 - 1 | 4098 - 4127 | 5 |
+| assistant | 3 of 3 | 145 / 161 / 169 | 0 | 4123 - 4206 | 5 |
+| recognizer | 3 of 3 | 115 / 128 / 123 | 0 - 1 | 4083 - 4087 | 5 |
+| chat | 3 of 3 | 366 / 563 / 534 | 0 - 1 | 12040 - 12076 | 112 |
+
+In every passed run: the wake word during the takeover spotted nothing (`duringHits` 0), the states were YIELDED and
+then WAITING, 3-Macaw Speech logged one yield and one resume and 3-Stone AI one pause and one resume (reason `plugin`,
+`listen` for the chat), the wake session was not reopened (`sessionsOpened` 0), only 641 was posted and it said
+"Paused", and the wake word afterwards was heard at the first play. For the assistant the five characters became one
+chat with one prompt to the target while the listener waited (`stateWithTheChat` WAITING). Afterwards the volume was
+back at 9 of 30, no listener was running and no notification was left.
+
+The failed sheet run (the first of the full reruns): the sheet never took the microphone, the listener was LISTENING
+when the case gave up and its receipt was not written. The state means a wake was spotted right before the sheet
+opened, so 3-Macaw Speech most likely refused the sheet as busy, which is what `busy` shows on purpose. Its log was not
+kept; the sheet passed in the two runs after it, once with the log, which shows each takeover paused within 30 ms of
+3-Macaw Speech's yield.
+
+| Case | Result |
+|---|---|
+| busy | passed: `SESSION_BUSY` 114 ms after the key, the listener LISTENING and not paused, its round ended as before, the wake word heard afterwards at the first play, no session opened, nothing sent; the sheet showed "The microphone is in use" |
+| command | passed: the chat open 208 ms and the text sent 248 ms after the intent, the listener WAITING with the chat, one conversation, the wake word heard afterwards at the first play, no session opened |
+| rival stove | passed: with 3-Stove Agent's listener on, the row names it, the switch stays off, the dialog explains it and its button opens `ResidentListenerSettings` of 3-Stove Agent |
+| rival macaw | passed: the same with 3-Macaw Speech's listener, its button opens `ResidentSettingsAlias` of 3-Macaw Speech |
+
+The maintainer turned 3-Stove Agent's listener on, then off with 3-Macaw Speech's on, then that off as well.
+
+Not tested: the test page of 3-Macaw Speech (listen and speak), a script's `speech.listen` while the listener waits
+(P6-4's dictation pause covers the same pause), and the assistant reached with the real power key instead of
+`KEYCODE_ASSIST`; that and the human voice are on the manual checklist.

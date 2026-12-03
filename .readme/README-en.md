@@ -256,7 +256,7 @@ The roadmap is organized around deliverable user-facing features, each independe
 
 # v1.10.0
 
-###### 2026/12/03
+###### 2026/12/04
 
 * `Hint` Wake by voice requires 3-Macaw Speech 1.6.0 or later, and only one of 3-Stone AI, 3-Stove Agent and 3-Macaw Speech can listen at a time. While it is on, the microphone indicator stays on, both apps show an ongoing notification and the battery drains faster. It also answers the wake word while the phone is locked, so people around you can ask questions too; turn resident listening off before leaving the phone if you do not want that
 * `Hint` Wake by voice adds 5 permissions: foreground service (two), notifications (requested when you turn the switch on, from Android 13), display over other apps (optional) and a reminder after the phone starts; the microphone permission is still not requested. Systems such as ColorOS and HyperOS may end apps in the background: allow 3-Stone AI and 3-Macaw Speech to start automatically and set their battery usage to unrestricted
@@ -269,6 +269,7 @@ The roadmap is organized around deliverable user-facing features, each independe
 * `Fix` When the plugin follows AutoJs6 and AutoJs6's night mode is set to follow the system, the first cold start after the system switched between light and dark still drew the splash screen in the previous night mode and then jumped to the right appearance. The splash screen now changes with the system (Android 12 and later)
 * `Improvement` With resident listening on, 3-Stone AI keeps running in the background, so a local model used in the chat (Gemma 4 E2B takes about 1.5 GB, for example) and the speech engine are now released from memory after 5 idle minutes and loaded again when needed; the first sentence of the next answer comes about 0.6 - 0.9 s later. Online models are not affected
 * `Improvement` The reading language now follows the reply itself: its first sentence decides, so with an English interface a Chinese reply is read with a Chinese voice, and Japanese, Korean, Russian and Arabic replies likewise; English and other text in Latin letters is read with an English voice when the app's language is not written in Latin letters (such as Chinese or Japanese; the phone needs an English or Chinese-English voice), and still in the app's language when it is (such as French). This applies to automatic reading in the chat, answers after a wake word and "Read aloud" on a reply
+* `Improvement` Updated the links to autojs6.com to their GitHub addresses (the domain expires in March 2027)
 
 # v1.9.0
 
@@ -360,7 +361,7 @@ app/src/main/res/values-*/strings.xml
 
 ******
 
-- AutoJs6 documentation: https://docs.autojs6.com
+- AutoJs6 documentation: https://supermonster003.github.io/AutoJs6-Documentation
 - LiteRT-LM project: https://github.com/google-ai-edge/LiteRT-LM
 
 

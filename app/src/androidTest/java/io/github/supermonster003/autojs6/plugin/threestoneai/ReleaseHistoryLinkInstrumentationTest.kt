@@ -124,7 +124,7 @@ class ReleaseHistoryLinkInstrumentationTest {
 
     private companion object {
         const val ISSUE = "https://github.com/SuperMonster003/AutoJs6/issues/575"
-        const val DOCS = "https://docs.autojs6.com/"
+        const val DOCS = "https://supermonster003.github.io/AutoJs6-Documentation/"
         const val README = "https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI/blob/master/README.md"
     }
 }

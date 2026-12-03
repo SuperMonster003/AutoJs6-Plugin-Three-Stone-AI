@@ -106,4 +106,4 @@ session.on('end', () => {
 
 OpenCode Go 要求每個請求帶有工作階段標頭 x-opencode-session. 在錯誤說明中輕觸 "新增工作階段標頭", 或在服務詳細資料頁的 "請求標頭" 中新增 "OpenCode Go 工作階段" 預設集, 儲存後重試.
 
-完整選項, 事件與錯誤碼請見 AutoJs6 文件的 [人工智慧 (AI)](https://docs.autojs6.com/#/ai) 章節, 隱私與執行限制請見 [專案主頁](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).
+完整選項, 事件與錯誤碼請見 AutoJs6 文件的 [人工智慧 (AI)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) 章節, 隱私與執行限制請見 [專案主頁](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).

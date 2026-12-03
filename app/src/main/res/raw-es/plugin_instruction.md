@@ -106,4 +106,4 @@ Antes de que una aplicación empaquetada con AutoJs6 y firmada por separado pued
 
 OpenCode Go exige el encabezado de sesión x-opencode-session en cada solicitud. Toca "Añadir encabezado de sesión" en la explicación del error, o añade el ajuste predefinido "Sesión de OpenCode Go" en "Encabezados de solicitud" de la página de detalles del servicio, guarda y vuelve a intentarlo.
 
-Todas las opciones, eventos y códigos de error están en el capítulo [Inteligencia artificial (IA)](https://docs.autojs6.com/#/ai) de la documentación de AutoJs6; la privacidad y los límites se describen en la [página del proyecto](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).
+Todas las opciones, eventos y códigos de error están en el capítulo [Inteligencia artificial (IA)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) de la documentación de AutoJs6; la privacidad y los límites se describen en la [página del proyecto](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).

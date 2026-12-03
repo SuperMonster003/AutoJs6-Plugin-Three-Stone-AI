@@ -106,4 +106,4 @@ AutoJs6으로 패키징하고 별도로 서명한 앱이 AI를 사용하기 전�
 
 OpenCode Go는 모든 요청에 세션 헤더 x-opencode-session을 요구합니다. 오류 설명에서 "세션 헤더 추가"를 누르거나, 서비스 세부정보 화면의 "요청 헤더"에서 "OpenCode Go 세션" 프리셋을 추가하고 저장한 뒤 다시 시도하세요.
 
-모든 옵션, 이벤트, 오류 코드는 AutoJs6 문서의 [인공지능 (AI)](https://docs.autojs6.com/#/ai) 장에, 개인정보와 제한 사항은 [프로젝트 페이지](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI)에 있습니다.
+모든 옵션, 이벤트, 오류 코드는 AutoJs6 문서의 [인공지능 (AI)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) 장에, 개인정보와 제한 사항은 [프로젝트 페이지](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI)에 있습니다.

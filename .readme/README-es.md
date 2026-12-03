@@ -256,7 +256,7 @@ La hoja de ruta se organiza en funciones entregables para el usuario, cada una v
 
 # v1.10.0
 
-###### 2026/12/03
+###### 2026/12/04
 
 * `Aviso` La activación por voz requiere 3-Macaw Speech 1.6.0 o posterior, y solo una de las aplicaciones 3-Stone AI, 3-Stove Agent y 3-Macaw Speech puede tener la escucha permanente a la vez. Mientras está activada, el indicador del micrófono permanece encendido, las dos aplicaciones muestran una notificación permanente y la batería se gasta más rápido. También responde a la palabra de activación con el teléfono bloqueado, así que las personas que te rodean también pueden preguntar; desactiva la escucha permanente antes de dejar el teléfono si no lo quieres
 * `Aviso` La activación por voz añade 5 permisos: servicio en primer plano (dos), notificaciones (se pide al activar el interruptor, desde Android 13), mostrar sobre otras aplicaciones (opcional) y un recordatorio tras encender el teléfono; el permiso del micrófono sigue sin pedirse. Sistemas como ColorOS y HyperOS pueden cerrar las aplicaciones en segundo plano: permite que 3-Stone AI y 3-Macaw Speech se inicien automáticamente y configura su uso de batería sin restricciones
@@ -269,6 +269,7 @@ La hoja de ruta se organiza en funciones entregables para el usuario, cada una v
 * `Corrección` Cuando el plugin sigue a AutoJs6 y el modo nocturno de AutoJs6 está configurado para seguir al sistema, el primer arranque en frío después de que el sistema cambiara entre claro y oscuro todavía mostraba la pantalla de inicio con el modo anterior y luego saltaba a la apariencia correcta. Ahora la pantalla de inicio cambia con el sistema (Android 12 y posteriores)
 * `Mejora` Con la escucha permanente activada, 3-Stone AI sigue funcionando en segundo plano, así que ahora un modelo local usado en el chat (Gemma 4 E2B ocupa unos 1,5 GB, por ejemplo) y el motor de lectura se liberan de la memoria tras 5 minutos sin uso y se vuelven a cargar cuando hacen falta; la primera frase de la siguiente respuesta llega unos 0,6 - 0,9 s más tarde. Los modelos en línea no se ven afectados
 * `Mejora` El idioma de lectura ahora sigue a la propia respuesta: decide su primera frase, así que con la interfaz en inglés una respuesta en chino se lee con una voz china, y lo mismo ocurre con las respuestas en japonés, coreano, ruso y árabe; el inglés y otros textos en alfabeto latino se leen con una voz inglesa cuando el idioma de la aplicación no se escribe en alfabeto latino (como el chino o el japonés; el teléfono necesita una voz inglesa o chino-inglés), y siguen usando el idioma de la aplicación cuando sí (como el francés). Se aplica a la lectura automática en el chat, a las respuestas tras una palabra de activación y a "Leer en voz alta" en una respuesta
+* `Mejora` Se reemplazaron los enlaces a autojs6.com por sus direcciones en GitHub (el dominio caduca en marzo de 2027)
 
 # v1.9.0
 
@@ -360,7 +361,7 @@ app/src/main/res/values-*/strings.xml
 
 ******
 
-- Documentación de AutoJs6: https://docs.autojs6.com
+- Documentación de AutoJs6: https://supermonster003.github.io/AutoJs6-Documentation
 - Proyecto LiteRT-LM: https://github.com/google-ai-edge/LiteRT-LM
 
 

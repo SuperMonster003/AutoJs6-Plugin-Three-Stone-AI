@@ -106,4 +106,4 @@ session.on('end', () => {
 
 OpenCode Go 要求每個請求帶有會話標頭 x-opencode-session. 在錯誤說明中點按 "新增會話標頭", 或在服務詳情頁的 "請求標頭" 中新增 "OpenCode Go 會話" 預設, 儲存後重試.
 
-全部選項, 事件與錯誤碼見 AutoJs6 文檔的 [人工智能 (AI)](https://docs.autojs6.com/#/ai) 章節, 私隱與運行限制見 [項目主頁](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).
+全部選項, 事件與錯誤碼見 AutoJs6 文檔的 [人工智能 (AI)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) 章節, 私隱與運行限制見 [項目主頁](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).

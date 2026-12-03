@@ -106,4 +106,4 @@ Avant qu'une application empaquetée avec AutoJs6 et signée séparément puisse
 
 OpenCode Go exige l'en-tête de session x-opencode-session dans chaque requête. Touchez "Ajouter l'en-tête de session" dans l'explication de l'erreur, ou ajoutez le préréglage "Session OpenCode Go" dans "En-têtes de requête" sur la page de détails du service, enregistrez, puis réessayez.
 
-Toutes les options, les événements et les codes d'erreur figurent au chapitre [Intelligence artificielle (IA)](https://docs.autojs6.com/#/ai) de la documentation AutoJs6; la confidentialité et les limites sont décrites sur la [page du projet](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).
+Toutes les options, les événements et les codes d'erreur figurent au chapitre [Intelligence artificielle (IA)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) de la documentation AutoJs6; la confidentialité et les limites sont décrites sur la [page du projet](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).

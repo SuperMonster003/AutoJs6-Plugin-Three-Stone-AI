@@ -106,4 +106,4 @@ Before an app packaged with AutoJs6 and signed separately can use AI, 3-Stone AI
 
 OpenCode Go requires the session header x-opencode-session on every request. Tap "Add session header" in the error explanation, or add the "OpenCode Go session" preset under "Request headers" on the service details page, save, and try again.
 
-All options, events and error codes are in the [Artificial intelligence (AI)](https://docs.autojs6.com/#/ai) chapter of the AutoJs6 documentation, and privacy details and limits are on the [project page](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).
+All options, events and error codes are in the [Artificial intelligence (AI)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) chapter of the AutoJs6 documentation, and privacy details and limits are on the [project page](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).

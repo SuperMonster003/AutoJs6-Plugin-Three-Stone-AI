@@ -128,7 +128,7 @@ class PluginInstructionCompatibilityTest {
 
     private companion object {
         const val INSTRUCTION_FILE_NAME = "plugin_instruction.md"
-        const val AI_DOCS_URL = "https://docs.autojs6.com/#/ai"
+        const val AI_DOCS_URL = "https://supermonster003.github.io/AutoJs6-Documentation/#/ai"
         const val ZH_HANS_BYTE_BUDGET = 7L * 1024
         const val FENCE = "```"
         const val JS_FENCE = "```js"

@@ -106,4 +106,4 @@ session.on('end', () => {
 
 يتطلب OpenCode Go ترويسة الجلسة x-opencode-session في كل طلب. المس "إضافة ترويسة الجلسة" في شرح الخطأ, أو أضف الإعداد المسبق "جلسة OpenCode Go" من "ترويسات الطلب" في صفحة تفاصيل الخدمة, ثم احفظ وأعد المحاولة.
 
-توجد جميع الخيارات والأحداث ورموز الأخطاء في فصل [الذكاء الاصطناعي (AI)](https://docs.autojs6.com/#/ai) من وثائق AutoJs6, وتوجد تفاصيل الخصوصية والقيود في [صفحة المشروع](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).
+توجد جميع الخيارات والأحداث ورموز الأخطاء في فصل [الذكاء الاصطناعي (AI)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) من وثائق AutoJs6, وتوجد تفاصيل الخصوصية والقيود في [صفحة المشروع](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI).

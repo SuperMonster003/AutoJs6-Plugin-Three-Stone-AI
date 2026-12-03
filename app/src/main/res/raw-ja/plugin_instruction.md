@@ -106,4 +106,4 @@ AutoJs6 でパッケージ化して個別に署名したアプリが AI を使�
 
 OpenCode Go はすべてのリクエストにセッションヘッダー x-opencode-session を求めます. エラーの説明で "セッションヘッダーを追加" をタップするか, サービスの詳細画面の "リクエストヘッダー" で "OpenCode Go セッション" プリセットを追加し, 保存してからやり直してください.
 
-すべてのオプション, イベント, エラーコードは AutoJs6 ドキュメントの [人工知能 (AI)](https://docs.autojs6.com/#/ai) 章に, プライバシーと制限は [プロジェクトページ](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI) にあります.
+すべてのオプション, イベント, エラーコードは AutoJs6 ドキュメントの [人工知能 (AI)](https://supermonster003.github.io/AutoJs6-Documentation/#/ai) 章に, プライバシーと制限は [プロジェクトページ](https://github.com/SuperMonster003/AutoJs6-Plugin-Three-Stone-AI) にあります.

@@ -3,7 +3,7 @@
   "icon_alt": "autojs6-plugin-three-stone-ai-ic-launcher",
   "license_url": "{{ repo_url }}/blob/master/LICENSE",
   "repo_slug": "SuperMonster003/AutoJs6-Plugin-Three-Stone-AI",
-  "docs_autojs6_url": "https://docs.autojs6.com",
+  "docs_autojs6_url": "https://supermonster003.github.io/AutoJs6-Documentation",
   "upstream_url": "https://github.com/google-ai-edge/LiteRT-LM",
   "plugin_action": "org.autojs.plugin.AI_PROVIDER",
   "plugin_id": "three-stone-ai",

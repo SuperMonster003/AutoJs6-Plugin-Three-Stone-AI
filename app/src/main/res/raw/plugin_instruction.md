@@ -15,6 +15,7 @@
 - **Model management**: check, rename or delete models in the "Local models" section. API keys are stored only on the device and are left out when you export services.
 - **Request headers**: add custom request headers under "Request headers" on the service details page, for example the session header OpenCode Go requires; secret values stay on the device and are left out of exports.
 - **Voice**: tap the microphone to dictate, long-press it to start a voice conversation, and long-press a reply to choose "Read aloud"; with 3-Macaw Speech installed, dictation appears live in the input box, the voice conversation no longer opens a recognizer screen, and dictation and reading aloud work offline.
+- **Wake by voice**: turn on "Resident listening" in Settings > Voice (requires 3-Macaw Speech 1.6.0 or later), then say a wake word followed by your question; with the screen locked the answer is read aloud in the background. While it is on, the microphone indicator stays on, two ongoing notifications are shown and the battery drains faster.
 - **Export and share**: choose "Export as Markdown" or "Share as image" in the chat screen menu.
 
 ### Using it in scripts

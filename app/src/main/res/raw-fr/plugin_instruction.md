@@ -15,6 +15,7 @@
 - **Gestion des modèles**: vérifiez, renommez ou supprimez les modèles dans la section "Modèles locaux". Les clés API restent sur l'appareil et ne sont pas incluses lors de l'export des services.
 - **En-têtes de requête**: ajoutez des en-têtes de requête personnalisés dans "En-têtes de requête" sur la page de détails du service, par exemple l'en-tête de session exigé par OpenCode Go; les valeurs secrètes restent sur l'appareil et ne sont pas incluses dans les exports.
 - **Voix**: touchez le micro pour dicter, appuyez longuement dessus pour démarrer une conversation vocale, et appuyez longuement sur une réponse pour choisir "Lire à voix haute"; avec 3-Macaw Speech installé, la dictée s'affiche en direct dans le champ de saisie, la conversation vocale n'ouvre plus d'écran de reconnaissance, et la dictée et la lecture fonctionnent hors ligne.
+- **Activation vocale**: activez "Écoute permanente" dans Paramètres > Voix (nécessite 3-Macaw Speech 1.6.0 ou version ultérieure), puis dites un mot d'activation suivi de votre question; écran verrouillé, la réponse est lue à voix haute en arrière-plan. Tant qu'elle est active, le voyant du micro reste allumé, deux notifications permanentes sont affichées et la batterie se décharge plus vite.
 - **Exporter et partager**: choisissez "Exporter en Markdown" ou "Partager en image" dans le menu de la page de chat.
 
 ### Utilisation dans les scripts

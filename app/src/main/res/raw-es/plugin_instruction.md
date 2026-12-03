@@ -15,6 +15,7 @@
 - **Gestión de modelos**: comprueba, cambia el nombre o elimina modelos en la sección "Modelos locales". Las claves API solo se guardan en el dispositivo y no se incluyen al exportar servicios.
 - **Encabezados de solicitud**: añade encabezados de solicitud personalizados en "Encabezados de solicitud" de la página de detalles del servicio, por ejemplo el encabezado de sesión que requiere OpenCode Go; los valores secretos solo se guardan en el dispositivo y no se incluyen al exportar.
 - **Voz**: toca el micrófono para dictar, mantenlo pulsado para iniciar una conversación por voz y mantén pulsada una respuesta para elegir "Leer en voz alta"; con 3-Macaw Speech instalado, el dictado aparece en directo en el cuadro de entrada, la conversación por voz ya no abre la pantalla del reconocedor, y el dictado y la lectura funcionan sin conexión.
+- **Activación por voz**: activa "Escucha permanente" en Ajustes > Voz (requiere 3-Macaw Speech 1.6.0 o posterior) y luego di una palabra de activación seguida de tu pregunta; con la pantalla bloqueada, la respuesta se lee en voz alta en segundo plano. Mientras está activada, el indicador del micrófono permanece encendido, se muestran dos notificaciones permanentes y la batería se gasta más rápido.
 - **Exportar y compartir**: elige "Exportar como Markdown" o "Compartir como imagen" en el menú de la pantalla de chat.
 
 ### Uso en scripts

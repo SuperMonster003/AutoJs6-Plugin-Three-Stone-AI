@@ -73,6 +73,16 @@ session.on('end', () => {
 
 ******
 
+### {{ h3_voice_wake }}
+
+******
+
+{{ p_voice_wake }}
+
+{{ placeholder_voice_wake_faq }}
+
+******
+
 ### {{ h3_formats }}
 
 ******

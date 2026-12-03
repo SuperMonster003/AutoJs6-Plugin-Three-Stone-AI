@@ -5,6 +5,26 @@
   "changelog_label_improvement": "Mejora",
   "changelog_label_dependency": "Dependencia",
   "$data": {
+    "v1.10.0": {
+      "released_date": "2026/12/03",
+      "hint": [
+        "La activación por voz requiere 3-Macaw Speech 1.6.0 o posterior, y solo una de las aplicaciones 3-Stone AI, 3-Stove Agent y 3-Macaw Speech puede tener la escucha permanente a la vez. Mientras está activada, el indicador del micrófono permanece encendido, las dos aplicaciones muestran una notificación permanente y la batería se gasta más rápido. También responde a la palabra de activación con el teléfono bloqueado, así que las personas que te rodean también pueden preguntar; desactiva la escucha permanente antes de dejar el teléfono si no lo quieres",
+        "La activación por voz añade 5 permisos: servicio en primer plano (dos), notificaciones (se pide al activar el interruptor, desde Android 13), mostrar sobre otras aplicaciones (opcional) y un recordatorio tras encender el teléfono; el permiso del micrófono sigue sin pedirse. Sistemas como ColorOS y HyperOS pueden cerrar las aplicaciones en segundo plano: permite que 3-Stone AI y 3-Macaw Speech se inicien automáticamente y configura su uso de batería sin restricciones"
+      ],
+      "feature": [
+        "Nueva activación por voz: activa \"Escucha permanente\" en Ajustes > Voz y luego di una palabra de activación (por defecto \"小石小石\" y \"Hey Stone\", hasta 5) seguida de tu pregunta, sin abrir antes la aplicación. Con el teléfono desbloqueado se abre el chat, lo que dices aparece en gris en el cuadro de entrada, se envía al terminar y sigue una conversación por voz, y el borrador o los adjuntos que ya hubiera se conservan; con la pantalla bloqueada o apagada, o sin permiso para mostrar sobre otras aplicaciones, la pregunta se envía y la respuesta se lee en voz alta en segundo plano, y después puedes verla en el chat. Activarla de nuevo en los 5 minutos siguientes a un turno continúa la misma conversación",
+        "Decir la palabra de activación mientras espera o lee una respuesta la interrumpe y escucha enseguida la siguiente frase (el propio teléfono está reproduciendo el sonido, así que durante la lectura a veces hay que repetirla una o dos veces; también puedes tocar \"Detener\" en la notificación o en la barra de estado); una respuesta que contiene la palabra de activación no se interrumpe a sí misma",
+        "Puedes ajustar el tiempo de escucha (10, 30 o 60 minutos, o siempre activa; si aún hay una conversación en curso cuando se cumple el tiempo, primero termina ese turno), escuchar solo mientras se carga, las palabras de activación y la sensibilidad (alta, media, baja)",
+        "La notificación permanente muestra \"Esperando la palabra de activación\", \"Escuchando\", \"Pensando\", \"Leyendo la respuesta\" o \"En pausa\", y permite \"Detener\" el turno o \"Abrir\" el chat; cuando una pregunta no se envió o una respuesta falló, indica el motivo. Nunca contiene lo que dijiste ni la respuesta, y en una pantalla de bloqueo que oculta el contenido sensible solo muestra el estado",
+        "La escucha permanente convive con los demás usos del micrófono de 3-Macaw Speech: mientras dictas en el chat o usas su ventana de reconocimiento, su asistente digital o su servicio de reconocimiento, se pausa y después se reanuda sola. Tras reiniciar o actualizar aparece la notificación \"Escucha permanente en pausa\"; tócala o abre la aplicación una vez para reanudarla, nunca empieza a grabar por su cuenta"
+      ],
+      "fix": [
+        "En sistemas que congelan las aplicaciones en segundo plano, como HyperOS, una frase enviada desde el asistente digital de 3-Macaw Speech a veces ni se mostraba ni se enviaba: el chat se quedaba esperando a que AutoJs6, congelado, respondiera con sus ajustes de apariencia. Ahora espera como máximo 1 segundo y luego continúa con la última apariencia que recordaba"
+      ],
+      "improvement": [
+        "Con la escucha permanente activada, 3-Stone AI sigue funcionando en segundo plano, así que ahora un modelo local usado en el chat (Gemma 4 E2B ocupa unos 1,5 GB, por ejemplo) y el motor de lectura se liberan de la memoria tras 5 minutos sin uso y se vuelven a cargar cuando hacen falta; la primera frase de la siguiente respuesta llega unos 0,6 - 0,9 s más tarde. Los modelos en línea no se ven afectados"
+      ]
+    },
     "v1.9.0": {
       "released_date": "2026/11/30",
       "feature": [

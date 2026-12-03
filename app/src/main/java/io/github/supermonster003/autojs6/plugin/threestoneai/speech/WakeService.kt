@@ -58,17 +58,19 @@ internal class ServiceWakeReader(
         val localized = AppConfiguration.wrap(context)
         val availability = SpeechDeviceProbe.availability(context, ChatUiSettingsStore(context).load().preferMacawSpeech)
         if (!availability.readAloudAvailable) return false
-        val languages = ReadAloudPolicy
-            .languageTags(localized.resources.configuration.locales[0].toLanguageTag(), voiceCommandTag = null)
-            .map(Locale::forLanguageTag)
-        val current = output ?: SpeechOutput(context, listener).also { output = it }
-        segmenter = SpeakableTextSegmenter(
-            SpeakableHints(
-                codeBlock = localized.getString(R.string.speech_hint_code_block),
-                table = localized.getString(R.string.speech_hint_table),
-            ),
+        val hints = SpeakableHints(
+            codeBlock = localized.getString(R.string.speech_hint_code_block),
+            table = localized.getString(R.string.speech_hint_table),
         )
-        return current.begin(messageId, availability.ttsEnginePackage, languages)
+        // The reply's first sentence picks the voice (roadmap D248), as in the chat.
+        val language = ReadingLanguage(
+            localized.resources.configuration.locales[0].toLanguageTag(),
+            voiceCommandTag = null,
+            hints = setOf(hints.codeBlock, hints.table),
+        )
+        val current = output ?: SpeechOutput(context, listener).also { output = it }
+        segmenter = SpeakableTextSegmenter(hints)
+        return current.begin(messageId, availability.ttsEnginePackage, language)
     }
 
     override fun feed(text: String, final: Boolean): Boolean {

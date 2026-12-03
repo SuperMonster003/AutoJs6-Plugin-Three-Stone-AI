@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">Не сейчас</string>
     <string name="resident_overlay_title">Открывать чат поверх других приложений?</string>
     <string name="resident_paused">Приостановлено без зарядки; продолжится после подключения питания</string>
+    <string name="resident_resume_ended_text">Система закрыла 3-Stone AI в фоне, например чтобы освободить память. Нажмите, чтобы возобновить постоянное прослушивание</string>
+    <string name="resident_resume_note">В прошлый раз система закрыла 3-Stone AI в фоне, например чтобы освободить память. Постоянное прослушивание возобновлено</string>
     <string name="resident_resume_text">Нажмите, чтобы возобновить постоянное прослушивание</string>
     <string name="resident_resume_title">Постоянное прослушивание приостановлено</string>
     <string name="resident_section">Голосовое пробуждение</string>

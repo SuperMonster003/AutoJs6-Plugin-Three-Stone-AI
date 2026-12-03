@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">暫時不用</string>
     <string name="resident_overlay_title">在其他應用程式上層開啟聊天?</string>
     <string name="resident_paused">未在充電, 已暫停; 接上電源後繼續</string>
+    <string name="resident_resume_ended_text">系統在背景關閉了 3-Stone AI (例如記憶體不足). 點此恢復常駐監聽</string>
+    <string name="resident_resume_note">上次系統在背景關閉了 3-Stone AI (例如記憶體不足). 常駐監聽已重新開始</string>
     <string name="resident_resume_text">點此恢復常駐監聽</string>
     <string name="resident_resume_title">常駐監聽已暫停</string>
     <string name="resident_section">語音喚醒</string>

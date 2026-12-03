@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">ليس الآن</string>
     <string name="resident_overlay_title">فتح المحادثة فوق التطبيقات الأخرى?</string>
     <string name="resident_paused">متوقف مؤقتا لأن الجهاز لا يشحن; يستأنف عند توصيل الشاحن</string>
+    <string name="resident_resume_ended_text">أغلق النظام ⁨3-Stone AI⁩ في الخلفية, مثلا لتحرير الذاكرة. اضغط لاستئناف الاستماع الدائم</string>
+    <string name="resident_resume_note">أغلق النظام ⁨3-Stone AI⁩ في الخلفية في المرة السابقة, مثلا لتحرير الذاكرة. تم استئناف الاستماع الدائم</string>
     <string name="resident_resume_text">اضغط لاستئناف الاستماع الدائم</string>
     <string name="resident_resume_title">الاستماع الدائم متوقف مؤقتا</string>
     <string name="resident_section">التنبيه الصوتي</string>

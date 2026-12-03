@@ -12,6 +12,8 @@ import android.content.Intent
 class ResidentResumeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        // "Tap to resume" below replaces the note of the next visible screen (D247).
+        ResidentListener.clearRun(context)
         val enabled = ResidentListener.enabled(context)
         when (ResidentResume.of(enabled, ResidentListener.settings(context).read(), System.currentTimeMillis())) {
             ResidentResume.TURN_OFF -> ResidentListener.turnOff(context)

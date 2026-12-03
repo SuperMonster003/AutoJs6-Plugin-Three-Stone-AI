@@ -14,8 +14,11 @@
 --only idle      enables the listener, opens the chat, switches the screen off and measures --minutes: wake words heard,
                  the listener's process, battery statistics (`dumpsys batterystats` after a reset, power simulated as
                  unplugged and reset afterwards). Ask the maintainer first; --baseline measures the same without it.
---only kill      enables the listener, opens the chat, kills the background process with `am kill` (and --force-stop
-                 nothing else) and checks that opening the chat resumes it.
+--only kill      enables the listener, opens the chat, shows that `am kill` spares it, then ends the process like the low
+                 memory killer (`run-as kill -9`, else `am crash`; never `am force-stop`): within --restart-wait seconds the
+                 system's restart posts "tap to resume" (643, D247) and stops; opening the chat (the tap) listens again (with
+                 --words a wake word is played: sound). Then a listening time that ran out meanwhile and a listener the user
+                 turned off: neither brings a reminder within --quiet-wait seconds.
 
 --only conversation  ResidentConversationDeviceTest with a scripted 3-Macaw Speech, target and speech engine (no sound)
 --only background, chat, interrupt, echo, ignored
@@ -27,6 +30,10 @@
                  one wake word, needs --words: for phones with an online service, where --only idle could send what is said
                  in the room after a hit.
 --only engine    a model on the phone: the first answer with the engine in memory and after its release (Q101). No sound.
+--only timeline  one background wake conversation with an online service (--target-model, else the first ready one; one
+                 request), read by a silent fake engine: when the pieces of the reply arrived and the sentences were queued,
+                 suspension, Doze and standby bucket (--screen off: unplugged and the screen off first, then
+                 --off-seconds, 3 by default, before asking). No sound.
 --only open      enables the listener and leaves the chat; a wake word played by the test APK's own process, without
                  instrumentation, must open the chat over the launcher (--count times). Nothing is said and sent. Plays
                  sound: ask first.
@@ -66,6 +73,7 @@ import hashlib
 import json
 import re
 import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -84,12 +92,13 @@ REAL = {
     "ignored": ("answersWithTheWakeWordAreNotInterrupted", "resident-ignored"),
     "rest": ("aWordAfterTheScreenWasOff", "resident-rest"),
     "engine": ("theFirstAnswerAfterTheEngineWasReleased", "resident-engine"),
+    "timeline": ("aRemoteAnswerTimeline", "resident-timeline"),
     "takeover": ("macawTakesTheMicrophoneOver", "resident-takeover"),
     "command": ("aVoiceCommandWhileTheListenerWaits", "resident-command"),
     "busy": ("theAssistantWhileTheListenerRecords", "resident-busy"),
 }
 # Cases without sound among them.
-SILENT = ("engine",)
+SILENT = ("engine", "timeline")
 SERVICE = PACKAGE + "/.speech.ResidentListenerService"
 ACTION = "org.autojs.plugin.speech.action.RESIDENT_LISTENER"
 STOVE_PACKAGE = "io.github.supermonster003.autojs6.plugin.three.stove.agent"
@@ -99,6 +108,7 @@ LEVELS = ("high", "medium", "low")
 
 class Device:
     def __init__(self, adb, serial):
+        self.serial = serial
         self.prefix = [adb, "-s", serial]
 
     def adb(self, *command, timeout=900):
@@ -218,6 +228,17 @@ class Device:
 
     def locked(self):
         return "isKeyguardShowing=true" in self.shell("dumpsys window") or "mDreamingLockscreen=true" in self.shell("dumpsys window")
+
+    def write_settings(self, text):
+        """Replaces the listener's settings file of the app (run-as cannot read files of the shell)."""
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as file:
+            file.write(text)
+        try:
+            self.adb("push", file.name, "/data/local/tmp/resident-listener.json")
+        finally:
+            Path(file.name).unlink()
+        self.shell(f"run-as {PACKAGE} sh -c 'cat /data/local/tmp/resident-listener.json > files/resident-listener.json'")
+        self.shell("rm /data/local/tmp/resident-listener.json")
 
     def open_chat(self):
         self.shell(f"am start -W -n {PACKAGE}/.ChatActivity")
@@ -346,7 +367,72 @@ def open_case(device, options):
     return opened == count
 
 
+# When `am crash` last ended the app on each phone; see end_process.
+CRASHED = {}
+CRASH_SPACING = 125
+
+# Logged where a visible screen notes that the system ended the last listening process (D247).
+ENDED_NOTE = "was ended by the system in the background"
+
+
+def end_process(device):
+    """Ends the app's process the way a crash or the low memory killer would (never `am force-stop`, after which the system
+    restarts nothing); returns how: kill, or crash on phones that do not let run-as signal the app (XQ-AT72 and XQ-DQ72:
+    SELinux denies it)."""
+    pid = device.shell(f"pidof {PACKAGE}").strip()
+    if not pid:
+        return "none"
+    device.shell(f"run-as {PACKAGE} kill -9 {pid}")
+    time.sleep(1)
+    if pid in device.shell(f"pidof {PACKAGE}").split():
+        # A second crash within two minutes counts as repeating: the crash dialog keeps the process alive and its services
+        # are not restarted (XQ-AT72 and XQ-DQ72 at 10 s and at 65 s). Crashes are spaced by more than that.
+        pause = CRASH_SPACING - (time.time() - CRASHED.get(device.serial, 0))
+        if pause > 0:
+            print(f"  waiting {pause:.0f} s between crashes", flush=True)
+            time.sleep(pause)
+        device.shell(f"am crash {PACKAGE}")
+        CRASHED[device.serial] = time.time()
+        return "crash"
+    return "kill"
+
+
+def reminded_within(device, seconds):
+    """Seconds until the resume reminder (643) appeared, or None."""
+    started = time.time()
+    if wait(lambda: RESUME_ID in device.notifications(), seconds):
+        return round(time.time() - started, 1)
+    return None
+
+
+def listening_again(device, options):
+    """After the chat opened: the listener runs, shows 641 alone and waits with 3-Macaw Speech recording; with --words a
+    played wake word is heard (sound), else the waiting session stands for it."""
+    running = wait(device.running, 15)
+    waiting = wait(lambda: device.monitor().get("state") == "WAITING", 20)
+    recording = wait(device.recording, 10)
+    heard = word_heard(device, options) if device.words else "not played"
+    return running, waiting, recording, heard
+
+
+def device_seconds(device):
+    return int(device.shell("date +%s").strip())
+
+
+def noted_since(device, since):
+    """The one-time note of a visible screen (D247) was shown at or after the phone's time [since]."""
+    for line in device.shell("logcat -d -v epoch -s StoneResidentListener:I").splitlines():
+        fields = line.split()
+        if fields and re.fullmatch(r"\d+\.\d+", fields[0]) and float(fields[0]) >= since and ENDED_NOTE in line:
+            return True
+    return False
+
+
 def kill(device, options):
+    """D247: the system ends the process while the listener is on. Where it restarts the sticky service (AOSP, Sony), the
+    service only posts "tap to resume" (643) and stops; tapping it (opening the chat) listens again. Where it does not
+    (ColorOS 15), nothing appears until the chat opens, which listens again and notes once that the system ended it. No
+    reminder and no note after a listening time ran out, nor after the user turned the listener off."""
     if not device.instrument(CLASS + "RealDeviceTest#enable", residentCase="enable", level=options.level[0]):
         return False
     device.wake_screen(True)
@@ -360,24 +446,72 @@ def kill(device, options):
     device.shell(f"am kill {PACKAGE}")
     time.sleep(3)
     survived = device.running()
-    # The debug build's process can be ended like a crash or the system's low memory killer would.
-    pid = device.shell(f"pidof {PACKAGE}").strip()
-    device.shell(f"run-as {PACKAGE} kill -9 {pid}")
-    time.sleep(1)
-    crashed = pid in device.shell(f"pidof {PACKAGE}").split()
-    if crashed:
-        # Some phones (XQ-AT72, Android 12) do not let run-as signal the app.
-        device.shell(f"am crash {PACKAGE}")
-    time.sleep(4)
-    gone = not device.running()
-    left = device.notifications()
+    ended = end_process(device)
+    reminded = reminded_within(device, options.restart_wait)
+    restarts = reminded is not None
+    after = device.notifications()
+    running = device.running()
     enabled = PACKAGE in device.listeners()
+    print(f"  1 on: survivesAmKill={survived} endedBy={ended} restarted={restarts} remindedAfterSeconds={reminded} "
+          f"notifications={after} running={running} switchStaysOn={enabled}")
+    first = survived and after == ([RESUME_ID] if restarts else []) and not running and enabled
+    # The tap opens the chat (the reminder's content intent), which resumes the listener; without a restart the chat is
+    # opened from the launcher and notes the end once.
+    since = device_seconds(device)
     device.open_chat()
-    resumed = wait(device.running, 10)
-    time.sleep(3)
-    print(f"  survivesAmKill={survived} endedBy={'crash' if crashed else 'kill'} goneAfterKill={gone} notificationsAfterKill={left} switchStaysOn={enabled} "
-          f"resumedWithTheChat={resumed} recording={device.recording()}")
-    return survived and gone and enabled and resumed
+    running, waiting, recording, heard = listening_again(device, options)
+    shown = device.notifications()
+    noted = noted_since(device, since)
+    print(f"  1 tap: running={running} waiting={waiting} recording={recording} heard={heard} notifications={shown} "
+          f"noted={noted}")
+    first &= running and waiting and recording and heard is not False and shown == [LISTENING_ID] and noted != restarts
+
+    # 2. The listening time ran out while the process was gone: the restart, else the next visible screen, turns the
+    # switch off without a reminder or a note.
+    device.shell("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    now = int(device.shell("date +%s").strip()) * 1000
+    settings = json.loads(device.shell(f"run-as {PACKAGE} cat files/resident-listener.json"))
+    settings.update(duration="10", deadline=now - 60_000)
+    device.write_settings(json.dumps(settings, ensure_ascii=True))
+    ended = end_process(device)
+    quiet = not wait(lambda: RESUME_ID in device.notifications(), options.quiet_wait)
+    off_before = PACKAGE not in device.listeners()
+    since = device_seconds(device)
+    device.open_chat()
+    time.sleep(2)
+    enabled = PACKAGE in device.listeners()
+    noted = noted_since(device, since)
+    print(f"  2 timed out: endedBy={ended} noReminder={quiet} switchOffBeforeTheChat={off_before} "
+          f"switchTurnedOff={not enabled} noted={noted} running={device.running()} notifications={device.notifications()}")
+    second = (quiet and (off_before or not restarts) and not enabled and not noted and not device.running()
+              and device.notifications() == [])
+
+    # 3. The user turned it off (Turn off of the notification, the same command), then the process ended: nothing comes back.
+    device.shell("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    if not device.instrument(CLASS + "RealDeviceTest#enable", residentCase="enable", level=options.level[0]):
+        return False
+    device.wake_screen(True)
+    device.open_chat()
+    started = wait(device.running, 10)
+    # The notification's Turn off starts the service with this action; run-as sends it as the app itself (user 0: the
+    # app may not address the "current" user).
+    device.shell(f"run-as {PACKAGE} am startservice --user 0 -n {SERVICE} -a {PACKAGE}.RESIDENT_TURN_OFF")
+    off = wait(lambda: PACKAGE not in device.listeners() and not device.running(), 10)
+    device.shell("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    ended = end_process(device)
+    quiet = not wait(lambda: RESUME_ID in device.notifications(), options.quiet_wait)
+    since = device_seconds(device)
+    device.open_chat()
+    time.sleep(2)
+    noted = noted_since(device, since)
+    print(f"  3 turned off: startedWithTheChat={started} turnedOff={off} endedBy={ended} noReminder={quiet} noted={noted} "
+          f"running={device.running()} notifications={device.notifications()}")
+    third = started and off and quiet and not noted and not device.running() and device.notifications() == []
+    device.shell("input keyevent KEYCODE_HOME")
+    return first and second and third
 
 
 def reboot(device, options):
@@ -423,17 +557,20 @@ def main():
     parser.add_argument("--min-volume", type=int, default=70)
     parser.add_argument("--rounds", type=int, help="background, chat, interrupt, echo, ignored, engine: how many")
     parser.add_argument("--read-volume", type=int, default=70, help="interrupt, echo, ignored: media volume while reading")
-    parser.add_argument("--screen", choices=("on", "off"), default="off", help="background: the screen")
+    parser.add_argument("--screen", choices=("on", "off"), default="off", help="background, timeline: the screen")
     parser.add_argument("--takeover", nargs="+", choices=("sheet", "assistant", "recognizer", "chat"), default=["sheet"],
                         help="takeover: how 3-Macaw Speech takes the microphone")
     parser.add_argument("--rival", nargs="+", choices=("stove", "macaw"), default=["stove"], help="rival: the other app")
-    parser.add_argument("--target-model", help="engine: the model's id, else the first one that is ready")
+    parser.add_argument("--target-model", help="engine, timeline: the model's id, else the first one that is ready")
+    parser.add_argument("--off-seconds", type=int, help="timeline with --screen off: how long the screen stays off before asking")
     parser.add_argument("--tts-engine", default=MACAW_PACKAGE)
     parser.add_argument("--rate", default="1.0")
     parser.add_argument("--words", type=Path, help="hits, tune, recorder: a directory of recorded wake words")
     parser.add_argument("--grid", default="d:d,2:d,3:d", help="tune: comma separated boost:threshold pairs")
     parser.add_argument("--minutes", type=float, default=30)
     parser.add_argument("--baseline", action="store_true", help="idle: the same without the listener")
+    parser.add_argument("--restart-wait", type=int, default=120, help="kill: seconds to wait for the system's restart")
+    parser.add_argument("--quiet-wait", type=int, default=45, help="kill: seconds in which no reminder may appear")
     parser.add_argument("--keep", action="store_true", help="idle, kill: leave the listener on")
     parser.add_argument("--keep-test", action="store_true", help="leave the test APK installed")
     parser.add_argument("--grant-notifications", action="store_true", help="emulators only: pm grant POST_NOTIFICATIONS")
@@ -470,6 +607,9 @@ def main():
         device.uninstall_test(options.keep_test)
         return 1
     stored = "resident-listener.json" in device.shell(f"run-as {PACKAGE} ls files")
+    # The cases that turn the listener on and off leave the maintainer's switch and settings as they found them.
+    saved = device.shell(f"run-as {PACKAGE} cat files/resident-listener.json") if stored else None
+    was_on = PACKAGE in device.listeners()
     passed = True
     try:
         for case in options.only:
@@ -511,9 +651,11 @@ def main():
                     extra["count"] = options.rounds
                 if case == "rest":
                     extra["minutes"] = options.minutes
-                if case == "background":
+                if case in ("background", "timeline"):
                     extra["screen"] = options.screen
                     receipt += "-" + options.screen
+                if case == "timeline" and options.off_seconds is not None:
+                    extra["offSeconds"] = options.off_seconds
                 if options.target_model:
                     extra["targetModel"] = options.target_model
                 passed &= device.instrument(f"{CONVERSATION}RealDeviceTest#{method}", **extra)
@@ -559,6 +701,12 @@ def main():
             device.shell(f"run-as {PACKAGE} rm -f files/resident-listener.json")
         if not options.keep and any(case in options.only for case in ("idle", "kill", "reboot", "open")):
             device.instrument(CLASS + "RealDeviceTest#disable", residentCase="disable")
+            if was_on:
+                device.instrument(CLASS + "RealDeviceTest#enable", residentCase="enable")
+            if saved is not None:
+                device.write_settings(saved)
+            print(f"  restored: switch={'on' if PACKAGE in device.listeners() else 'off'} (was {'on' if was_on else 'off'}) "
+                  f"settings={'restored' if saved is not None else 'none'}")
         evidence = ROOT / "build/verification/resident" / options.serial
         evidence.mkdir(parents=True, exist_ok=True)
         device.adb("pull", REMOTE, evidence)

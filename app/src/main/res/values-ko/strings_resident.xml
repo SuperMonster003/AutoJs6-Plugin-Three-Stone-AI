@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">나중에</string>
     <string name="resident_overlay_title">다른 앱 위에 채팅을 열까요?</string>
     <string name="resident_paused">충전 중이 아니어서 일시 중지됨; 전원을 연결하면 계속합니다</string>
+    <string name="resident_resume_ended_text">시스템이 백그라운드에서 3-Stone AI를 종료했습니다 (예: 메모리 부족). 눌러서 상시 듣기 다시 시작</string>
+    <string name="resident_resume_note">지난번에 시스템이 백그라운드에서 3-Stone AI를 종료했습니다 (예: 메모리 부족). 상시 듣기를 다시 시작했습니다</string>
     <string name="resident_resume_text">눌러서 상시 듣기 다시 시작</string>
     <string name="resident_resume_title">상시 듣기가 일시 중지되었습니다</string>
     <string name="resident_section">음성 호출</string>

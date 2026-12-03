@@ -92,6 +92,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechC
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentListener
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudMenuItem
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudPolicy
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadingLanguage
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadableReply
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadingStopReason
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeakableHints
@@ -381,6 +382,11 @@ class ChatActivity : ConfiguredActivity() {
     @VisibleForTesting
     internal val readingMessageId: Long?
         get() = if (::speechOutput.isInitialized) speechOutput.readingMessageId else null
+
+    /** Instrumentation only: the language the engine reads the current reply in (D248); null on its default voice. */
+    @VisibleForTesting
+    internal val appliedReadingLanguage: Locale?
+        get() = if (::speechOutput.isInitialized) speechOutput.appliedLanguage else null
 
     /** Instrumentation only: milliseconds from starting a reading to its first sound. */
     @VisibleForTesting
@@ -810,8 +816,15 @@ class ChatActivity : ConfiguredActivity() {
         refreshTargetCatalog(importCoordinator.managerState())
         // A recognition model or the microphone permission of 3-Macaw Speech may have changed meanwhile.
         macawSpeech.refresh()
-        // An enabled resident listener resumes on a visible screen only (roadmap D30).
-        ResidentListener.resume(this)
+        // An enabled resident listener resumes on a visible screen only (roadmap D30); when the system ended its last
+        // process in the background without restarting it, the screen says so once (D247).
+        if (ResidentListener.resume(this)) {
+            showSnackbar(
+                drawerLayout,
+                getString(R.string.resident_resume_note),
+                com.google.android.material.snackbar.Snackbar.LENGTH_LONG,
+            )
+        }
         refreshSpeechAvailability()
         refreshDrawerHistory()
         updateController.checkAutomaticallyIfDue()
@@ -2970,16 +2983,20 @@ class ChatActivity : ConfiguredActivity() {
         table = getString(R.string.speech_hint_table),
     )
 
+    /** The reply's first sentence picks the voice (roadmap D248); hints for skipped blocks never do. */
+    private fun readingLanguage(voiceLanguageTag: String?): ReadingLanguage = speakableHints().let { hints ->
+        ReadingLanguage(currentLocale().toLanguageTag(), voiceLanguageTag, setOf(hints.codeBlock, hints.table))
+    }
+
     /** Starts reading [messageId]; its sentences follow through [feedReading]. */
     private fun startReading(messageId: Long, voiceLanguageTag: String? = null): Boolean {
         if (!speechAvailability.readAloudAvailable) return false
-        val languages = ReadAloudPolicy.languageTags(currentLocale().toLanguageTag(), voiceLanguageTag)
-            .map(Locale::forLanguageTag)
+        val language = readingLanguage(voiceLanguageTag)
         readingSegmenter = SpeakableTextSegmenter(speakableHints())
         readingSegmenterMessageId = messageId
         readingBeganAtMillis = android.os.SystemClock.elapsedRealtime()
         firstUtteranceLatencyMillis = null
-        val started = speechOutput.begin(messageId, speechAvailability.ttsEnginePackage, languages)
+        val started = speechOutput.begin(messageId, speechAvailability.ttsEnginePackage, language)
         if (!started) {
             readingSegmenter = null
             readingSegmenterMessageId = null
@@ -3010,11 +3027,9 @@ class ChatActivity : ConfiguredActivity() {
         val message = messages.singleOrNull { candidate -> candidate.id == messageId } ?: return
         stopReading()
         if (!speechAvailability.readAloudAvailable) return
-        val languages = ReadAloudPolicy.languageTags(currentLocale().toLanguageTag(), null)
-            .map(Locale::forLanguageTag)
         readingBeganAtMillis = android.os.SystemClock.elapsedRealtime()
         firstUtteranceLatencyMillis = null
-        if (!speechOutput.begin(messageId, speechAvailability.ttsEnginePackage, languages)) return
+        if (!speechOutput.begin(messageId, speechAvailability.ttsEnginePackage, readingLanguage(null))) return
         speechOutput.append(SpeakableTextPolicy.sentences(message.text, speakableHints()))
         speechOutput.endInput()
     }

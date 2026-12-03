@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">Ahora no</string>
     <string name="resident_overlay_title">Abrir el chat sobre otras aplicaciones?</string>
     <string name="resident_paused">En pausa sin carga; continúa al conectar el cargador</string>
+    <string name="resident_resume_ended_text">El sistema cerró 3-Stone AI en segundo plano, por ejemplo para liberar memoria. Toca para reanudar la escucha permanente</string>
+    <string name="resident_resume_note">La última vez, el sistema cerró 3-Stone AI en segundo plano, por ejemplo para liberar memoria. La escucha permanente se ha reanudado</string>
     <string name="resident_resume_text">Toca para reanudar la escucha permanente</string>
     <string name="resident_resume_title">Escucha permanente en pausa</string>
     <string name="resident_section">Activación por voz</string>

@@ -3,6 +3,7 @@ package io.github.supermonster003.autojs6.plugin.threestoneai
 import android.os.Bundle
 import android.widget.LinearLayout
 import androidx.annotation.VisibleForTesting
+import com.google.android.material.snackbar.Snackbar
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.DictationProvider
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeech
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechAvailability
@@ -18,6 +19,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.ui.Ui
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.hairline
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.settingRow
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.settingsPage
+import io.github.supermonster003.autojs6.plugin.threestoneai.ui.showSnackbar
 import io.github.supermonster003.autojs6.plugin.threestoneai.ui.switchRow
 
 /**
@@ -69,8 +71,11 @@ class SpeechSettingsActivity : ConfiguredActivity() {
             recreate()
             return
         }
-        // An enabled resident listener that stopped starts again on a visible screen (D30).
-        ResidentListener.resume(this)
+        // An enabled resident listener that stopped starts again on a visible screen (D30); when the system ended its last
+        // process in the background without restarting it, the screen says so once (D247).
+        if (ResidentListener.resume(this)) {
+            showSnackbar(findViewById(android.R.id.content), getString(R.string.resident_resume_note), Snackbar.LENGTH_LONG)
+        }
         resident.onResume()
         probeMacaw()
     }

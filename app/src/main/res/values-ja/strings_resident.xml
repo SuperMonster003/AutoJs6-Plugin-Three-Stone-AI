@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">今はしない</string>
     <string name="resident_overlay_title">他のアプリの上にチャットを開きますか?</string>
     <string name="resident_paused">充電していないため一時停止中; 電源につなぐと再開します</string>
+    <string name="resident_resume_ended_text">システムがバックグラウンドで 3-Stone AI を終了しました (メモリ不足など). タップして常時待ち受けを再開</string>
+    <string name="resident_resume_note">前回, システムがバックグラウンドで 3-Stone AI を終了しました (メモリ不足など). 常時待ち受けを再開しました</string>
     <string name="resident_resume_text">タップして常時待ち受けを再開</string>
     <string name="resident_resume_title">常時待ち受けを一時停止しました</string>
     <string name="resident_section">音声での起動</string>

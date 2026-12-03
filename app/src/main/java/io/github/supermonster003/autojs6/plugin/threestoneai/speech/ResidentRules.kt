@@ -172,6 +172,63 @@ internal enum class ResidentResume {
     }
 }
 
+/**
+ * What a start command of [ResidentListenerService] does (roadmap D30, D207, D247). The service is sticky while it runs, so
+ * the system restarts it, without an intent, after it ended its process (low memory, a crash). That restart comes from the
+ * background, where 3-Macaw Speech cannot open the microphone: an enabled listener only posts "tap to resume" and stops,
+ * one whose listening time ran out meanwhile is turned off without a reminder, and one the user turned off stays quiet.
+ * A service that was stopped (turned off, timed out, `am force-stop`) is never restarted at all.
+ */
+internal enum class ResidentStart {
+    /** A command from a visible screen of this app or from the notification: run as before. */
+    COMMAND,
+    REMIND,
+    TURN_OFF,
+    STOP;
+
+    companion object {
+        fun of(restarted: Boolean, enabled: Boolean, settings: ResidentSettings, now: Long): ResidentStart = when {
+            !restarted -> COMMAND
+            else -> when (ResidentResume.of(enabled, settings, now)) {
+                ResidentResume.RESUME -> REMIND
+                ResidentResume.TURN_OFF -> TURN_OFF
+                ResidentResume.NOTHING -> STOP
+            }
+        }
+    }
+}
+
+/** The last listening process of [ResidentListenerService]: written when it starts listening, cleared when it stops (D247). */
+internal data class ResidentRun(val pid: Int, val startedAt: Long)
+
+/** How a process of this app ended: `ApplicationExitInfo.getReason` and `getTimestamp` (API 30+). */
+internal data class ProcessExit(val reason: Int, val timestamp: Long)
+
+/**
+ * Some systems (ColorOS 15) never restart a sticky service after they ended its process, so "tap to resume" does not
+ * appear (D247). The next visible screen of this app resumes the listener as usual (D30) and, when the listening process
+ * was ended by the system rather than by the user, says so once.
+ */
+internal object ResidentEnded {
+    /**
+     * `ApplicationExitInfo.REASON_*` that mean the system ended the process: SIGNALED (2, a kill by the system's memory or
+     * power management, ColorOS 15), LOW_MEMORY (3), CRASH (4), CRASH_NATIVE (5), ANR (6), EXCESSIVE_RESOURCE_USAGE (9),
+     * OTHER (13), FREEZER (14). Not: UNKNOWN (0), EXIT_SELF (1), INITIALIZATION_FAILURE (7), PERMISSION_CHANGE (8),
+     * USER_REQUESTED (10, force stop), USER_STOPPED (11), DEPENDENCY_DIED (12), PACKAGE_STATE_CHANGE (15),
+     * PACKAGE_UPDATED (16).
+     */
+    private val BY_SYSTEM = setOf(2, 3, 4, 5, 6, 9, 13, 14)
+
+    /**
+     * True for the one-time note: the listener resumes now, the last listening process is not this one, and it ended,
+     * after it started listening, for a reason of the system. A stop by the user, the end of the listening time or a
+     * force stop never notes.
+     */
+    fun of(run: ResidentRun?, currentPid: Int, exit: ProcessExit?, resume: ResidentResume): Boolean =
+        resume == ResidentResume.RESUME && run != null && run.pid != currentPid && exit != null &&
+            exit.timestamp >= run.startedAt && exit.reason in BY_SYSTEM
+}
+
 /** Why the resident listener switch is usable or not (roadmap D27, D203, D210); the settings row names the first missing piece. */
 internal enum class ResidentAvailability {
     MACAW_MISSING,

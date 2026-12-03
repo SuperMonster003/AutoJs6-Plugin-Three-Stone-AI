@@ -155,13 +155,18 @@ class ResidentListenerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        // The system's restart after it ended the process (D247): no startForeground, no microphone, only a reminder.
+        if (intent == null) {
+            restarted(startId)
+            return START_NOT_STICKY
+        }
         // startForegroundService needs startForeground first, even when the service stops right away.
         if (!promote()) {
             stopSelf()
             return START_NOT_STICKY
         }
         // Every command but Turn off comes from a visible screen of this app.
-        when (intent?.action) {
+        when (intent.action) {
             ACTION_TURN_OFF -> {
                 ResidentListener.setEnabled(this, false)
                 ResidentNotifications.cancelReminders(this)
@@ -177,8 +182,32 @@ class ResidentListenerService : Service() {
                 start()
             }
         }
-        // A restart by the system would come from the background, where 3-Macaw Speech cannot open the microphone.
-        return START_NOT_STICKY
+        // Sticky while it runs (D247): when the system ends the process, its restart posts "tap to resume". A stopped
+        // service (turned off, timed out, force-stopped) is not restarted.
+        return START_STICKY
+    }
+
+    /** Restarted by the system without an intent, from the background (D247): reminds, never listens (D30). */
+    private fun restarted(startId: Int) {
+        remindAfterRestart("")
+        // A command from a visible screen that arrived meanwhile keeps the service and starts it as usual.
+        stopSelfResult(startId)
+    }
+
+    private fun remindAfterRestart(how: String) {
+        val enabled = ResidentListener.enabled(this)
+        val action = ResidentStart.of(restarted = true, enabled, store.read(), System.currentTimeMillis())
+        Log.i(TAG, "Resident listener restarted by the system after its process ended$how: $action")
+        // The reminder replaces the note of the next visible screen (D247).
+        ResidentListener.clearRun(this)
+        when (action) {
+            ResidentStart.REMIND -> ResidentNotifications.resume(this, ended = true)
+            ResidentStart.TURN_OFF -> {
+                ResidentListener.setEnabled(this, false)
+                ResidentNotifications.cancelReminders(this)
+            }
+            ResidentStart.STOP, ResidentStart.COMMAND -> Unit
+        }
     }
 
     private fun promote(): Boolean = runCatching {
@@ -213,6 +242,8 @@ class ResidentListenerService : Service() {
             return
         }
         ResidentNotifications.cancelReminders(this)
+        // When the system ends this process and does not restart the service, the next visible screen says so (D247).
+        ResidentListener.markRun(this)
         watchPower()
         ResidentTestHooks.plugin?.let { fake ->
             connected(fake)
@@ -490,6 +521,7 @@ class ResidentListenerService : Service() {
         connection?.let { runCatching { unbindService(it) } }
         connection = null
         if (reason != null) ResidentNotifications.stopped(this, reason, detail)
+        ResidentListener.clearRun(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         ResidentNotifications.cancelListening(this)
         ResidentMonitor.publish(null, null)
@@ -502,6 +534,10 @@ class ResidentListenerService : Service() {
     }
 
     override fun onDestroy() {
+        // Created but never started: the system's restart was stopped before its start arrived. The restarted process
+        // begins with an idle uid, which Android 8+ may stop at once ("Stopping service due to app idle", XQ-DQ72): the
+        // reminder is decided here instead (D247).
+        if (lastStartId == 0) remindAfterRestart(" (stopped before its start)")
         stop(null)
         stopping = true
         ResidentNotifications.cancelListening(this)

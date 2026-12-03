@@ -3,12 +3,14 @@ package io.github.supermonster003.autojs6.plugin.threestoneai.speech
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -22,6 +24,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import io.github.supermonster003.autojs6.plugin.threestoneai.AppConfiguration
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatActivity
+import io.github.supermonster003.autojs6.plugin.threestoneai.ChatGenerationCoordinator
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatMessage
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatMessageStatus
 import io.github.supermonster003.autojs6.plugin.threestoneai.ChatUiSettingsStore
@@ -56,6 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * each case runs only when its argument asks for it. The target is the scripted one (no request leaves the phone), except
  * in [theFirstAnswerAfterTheEngineWasReleased], which needs a model on the phone and makes no sound. The pushed wake words
  * (`--words`) and the first sentence of `en.wav` are played; receipts hold counts and times, never text.
+ * [aRemoteAnswerTimeline] asks an online service (one request) and makes no sound.
  */
 class ResidentConversationRealDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -392,6 +396,134 @@ class ResidentConversationRealDeviceTest {
                 "medianExtraMillis" to reloaded.sorted()[reloaded.size / 2] - warm.sorted()[warm.size / 2],
             ),
         )
+    }
+
+    /**
+     * 3-stone-voice-2d C: the timeline of one background wake conversation with an online service (`targetModel`), its
+     * answer read by a silent fake engine: when each piece of the reply arrived (characters so far, never the text), when
+     * each sentence was handed to the engine, how long the phone was suspended meanwhile, the longest pause of this
+     * test's own polling, and the power state (interactive, Doze, standby bucket, Data Saver). With `screen=off` the
+     * phone is unplugged (reset afterwards) and its screen turned off first. Sends one request to the service.
+     */
+    @Test
+    fun aRemoteAnswerTimeline() {
+        assumeTrue("not asked for", case == "timeline")
+        existing = history.loadAll().map(StoredConversation::id).toSet()
+        saved = store.read()
+        environment = ChatTestEnvironment(
+            scripted = false,
+            macaw = MacawSpeechAvailability(MacawSpeechStatus.AVAILABLE, contractVersion = 3, resident = ResidentAvailability.READY),
+        )
+        val wanted = arguments.getString("targetModel")
+        val target = application.aiBackend.catalog().targets.firstOrNull { target ->
+            target.locality == AiTargetLocality.REMOTE && target.configured && target.available &&
+                target.capabilities.streaming && (wanted == null || target.modelId == wanted)
+        }
+        assumeTrue("No ready online service", target != null)
+        SpeechDeviceProbe.stateOverride = SpeechDeviceState(
+            macawRecognizer = false,
+            anyRecognizer = true,
+            macawTtsEngine = false,
+            anyTtsEngine = true,
+        )
+        FakeSpeechEngine.install()
+        val fake = FakeResidentPlugin()
+        ResidentTestHooks.plugin = fake
+        ResidentTestHooks.overlay = false
+        onMain {
+            WakeInbox.continuity.forget()
+            WakeInbox.selected = ConversationTargetSnapshot.from(target!!)
+        }
+        turnOn()
+        val power = context.getSystemService(PowerManager::class.java)
+        val off = arguments.getString("screen") == "off"
+        val offSeconds = arguments.getString("offSeconds")?.toLongOrNull() ?: 3L
+        if (off) {
+            environment.shell("dumpsys battery unplug")
+            unplugged = true
+            environment.shell("input keyevent KEYCODE_SLEEP")
+            waitFor("the screen is off") { !power.isInteractive }
+            SystemClock.sleep(offSeconds * 1_000L)
+        }
+        val values = linkedMapOf<String, Any?>(
+            "screen" to if (off) "off" else "on",
+            "offSeconds" to if (off) offSeconds else null,
+            "modelId" to target!!.modelId,
+            "standbyBucket" to standbyBucket(),
+            "dataSaver" to context.getSystemService(ConnectivityManager::class.java).restrictBackgroundStatus,
+        )
+        val coordinator = ChatGenerationCoordinator.get(context)
+        val asleepBefore = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()
+        val sent = SystemClock.elapsedRealtime()
+        fake.last.hit()
+        fake.last.end(TIMELINE_PROMPT)
+        var conversation: String? = null
+        var seen = false
+        var length = 0
+        var lastTick = sent
+        var longestTick = 0L
+        var lastPiece = sent
+        var longestPiece = 0L
+        var longestPieceAt = 0L
+        var dozed = false
+        var interactive = false
+        val pieces = ArrayList<String>()
+        val deadline = sent + TIMELINE_MILLIS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val now = SystemClock.elapsedRealtime()
+            longestTick = maxOf(longestTick, now - lastTick)
+            lastTick = now
+            dozed = dozed || power.isDeviceIdleMode
+            interactive = interactive || power.isInteractive
+            if (conversation == null) conversation = created().firstOrNull()?.id
+            val active = conversation?.let { id -> onMain { coordinator.activeFor(id) } }
+            if (active != null) {
+                seen = true
+                if (active.text.length != length) {
+                    if (now - lastPiece > longestPiece) {
+                        longestPiece = now - lastPiece
+                        longestPieceAt = now - sent
+                    }
+                    lastPiece = now
+                    length = active.text.length
+                    pieces += "${now - sent}:$length"
+                }
+            } else if (seen && ResidentMonitor.state == ResidentState.WAITING) {
+                break
+            }
+            SystemClock.sleep(100L)
+        }
+        val finished = SystemClock.elapsedRealtime() - sent
+        val asleep = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis() - asleepBefore
+        val reply = created().firstOrNull()?.messages?.lastOrNull()
+        val spoken = FakeSpeechEngine.engines.lastOrNull()?.spoken?.toList().orEmpty()
+        values += mapOf(
+            "finishedMillis" to finished,
+            "status" to reply?.status?.name,
+            "characters" to reply?.text?.length,
+            "outputTokens" to reply?.usage?.outputTokens,
+            "serviceMillis" to reply?.usage?.durationMillis,
+            "firstPieceMillis" to pieces.firstOrNull()?.substringBefore(':'),
+            "pieces" to pieces.size,
+            "longestPieceGapMillis" to longestPiece,
+            "longestPieceGapEndedAt" to longestPieceAt,
+            "timeline" to pieces.joinToString(","),
+            "sentencesQueuedAt" to spoken.joinToString(",") { (it.queuedAt - sent).toString() },
+            "suspendedMillis" to asleep,
+            "longestPollGapMillis" to longestTick,
+            "dozed" to dozed,
+            "screenWasOn" to interactive,
+        )
+        report("resident-timeline-${if (off) "off" else "on"}", values)
+        if (off) environment.shell("input keyevent KEYCODE_WAKEUP")
+        assertTrue("The reply arrived", seen)
+        assertEquals(ChatMessageStatus.COMPLETE, reply?.status)
+    }
+
+    private fun standbyBucket(): Int? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        context.getSystemService(UsageStatsManager::class.java).appStandbyBucket
+    } else {
+        null
     }
 
     /**
@@ -893,6 +1025,8 @@ class ResidentConversationRealDeviceTest {
         const val HIT_WAIT_MILLIS = 4_000L
         const val MAXIMUM_ATTEMPTS = 6
         const val COMMAND = "明天早上提醒我带伞"
+        const val TIMELINE_PROMPT = "请用六句话介绍春天的公园, 每句话一行."
+        const val TIMELINE_MILLIS = 600_000L
         const val ASSISTANT_SHEET = "${MacawSpeech.PACKAGE}/.ui.assistant.AssistantActivity"
 
         /** 3-Macaw Speech's own lines of a takeover (its D57 / D230). */

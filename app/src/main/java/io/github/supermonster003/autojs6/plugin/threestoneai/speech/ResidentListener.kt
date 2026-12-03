@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Process
+import android.util.Log
 import io.github.supermonster003.autojs6.plugin.threestoneai.ThreeStoneAiPlugin
 import java.io.File
 
@@ -79,15 +81,53 @@ internal object ResidentListener {
 
     /**
      * A screen of this app became visible (D30): an enabled listener without a rival resumes; one whose listening time
-     * ran out while nothing ran is turned off instead (D39).
+     * ran out while nothing ran is turned off instead (D39). True when the screen should say once that the system ended
+     * the last listening process in the background (D247, systems that do not restart the service, such as ColorOS 15).
      */
-    fun resume(context: Context) {
-        if (!enabled(context)) return
-        when (ResidentResume.of(enabled = true, settings(context).read(), System.currentTimeMillis())) {
+    fun resume(context: Context): Boolean {
+        val run = lastRun(context)
+        val enabled = enabled(context)
+        val action = ResidentResume.of(enabled, settings(context).read(), System.currentTimeMillis())
+        val exit = run?.takeIf { it.pid != Process.myPid() }?.let { exitOf(context, it.pid) }
+        var ended = ResidentEnded.of(run, Process.myPid(), exit, action)
+        // Read once: a run of another process is consumed here, the one of this process stays until the service stops.
+        if (run != null && run.pid != Process.myPid()) clearRun(context)
+        when (action) {
             ResidentResume.TURN_OFF -> turnOff(context)
-            ResidentResume.RESUME -> if (others(context).isEmpty()) start(context)
+            ResidentResume.RESUME -> if (others(context).isEmpty()) start(context) else ended = false
             ResidentResume.NOTHING -> Unit
         }
+        if (ended) Log.i(TAG, "Resident listener was ended by the system in the background (reason ${exit?.reason}): noted")
+        return ended
+    }
+
+    /** The service starts listening in this process (D247). */
+    fun markRun(context: Context) {
+        runs(context).edit().putInt(KEY_PID, Process.myPid()).putLong(KEY_STARTED_AT, System.currentTimeMillis()).commit()
+    }
+
+    /** The service stopped, reminded after a restart, or the device rebooted or the app was updated (D247). */
+    fun clearRun(context: Context) {
+        val runs = runs(context)
+        if (runs.contains(KEY_PID)) runs.edit().clear().commit()
+    }
+
+    private fun lastRun(context: Context): ResidentRun? = runs(context).let { runs ->
+        if (runs.contains(KEY_PID)) ResidentRun(runs.getInt(KEY_PID, 0), runs.getLong(KEY_STARTED_AT, 0L)) else null
+    }
+
+    private fun runs(context: Context) = context.getSharedPreferences(RUN_PREFERENCES, Context.MODE_PRIVATE)
+
+    /** Why the process [pid] of this app ended, as the system recorded it (API 30+), else null. */
+    private fun exitOf(context: Context, pid: Int): ProcessExit? = if (Build.VERSION.SDK_INT >= 30) {
+        runCatching {
+            context.getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(context.packageName, pid, 1)
+                ?.firstOrNull()
+                ?.let { info -> ProcessExit(info.reason, info.timestamp) }
+        }.getOrNull()
+    } else {
+        null
     }
 
     /** The wake words or the sensitivity changed: a running listener reopens its wake session. */
@@ -111,6 +151,11 @@ internal object ResidentListener {
     /** Some systems (HyperOS) restrict new apps in the background and ignore their foreground services without an error. */
     fun backgroundRestricted(context: Context): Boolean = Build.VERSION.SDK_INT >= 28 &&
         context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+
+    private const val TAG = "StoneResidentListener"
+    private const val RUN_PREFERENCES = "resident_listener_run"
+    private const val KEY_PID = "pid"
+    private const val KEY_STARTED_AT = "started_at"
 }
 
 /** "Only while charging" (D39): plugged into any power source, charging or not (battery care may hold the charge). */

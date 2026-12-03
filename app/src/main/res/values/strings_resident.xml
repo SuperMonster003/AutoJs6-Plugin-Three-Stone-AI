@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">Not now</string>
     <string name="resident_overlay_title">Open the chat over other apps?</string>
     <string name="resident_paused">Paused while not charging; continues when plugged in</string>
+    <string name="resident_resume_ended_text">The system closed 3-Stone AI in the background, for example to free memory. Tap to resume resident listening</string>
+    <string name="resident_resume_note">The system closed 3-Stone AI in the background last time, for example to free memory. Resident listening has started again</string>
     <string name="resident_resume_text">Tap to resume resident listening</string>
     <string name="resident_resume_title">Resident listening paused</string>
     <string name="resident_section">Wake by voice</string>

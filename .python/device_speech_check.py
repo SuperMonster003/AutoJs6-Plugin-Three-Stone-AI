@@ -63,10 +63,12 @@ CLASSES = {
     "conversation-local-live": PACKAGE + ".speech.SpeechConversationRealDeviceTest#localTargetTenRoundsThroughTheSession",
     "conversation-local-summary": PACKAGE + ".speech.SpeechConversationRealDeviceTest#localTargetRoundsAcrossASummary",
     "conversation-local-memory": PACKAGE + ".speech.SpeechConversationRealDeviceTest#localTargetRemembersAFactAcrossRounds",
+    "reading-language": PACKAGE + ".speech.SpeechReadingLanguageRealDeviceTest",
 }
 MACAW_PACKAGE = "io.github.supermonster003.autojs6.plugin.three.macaw.speech"
 # These play sound through the speaker at the device's media volume: never on adjacent phones at once.
-ACOUSTIC = {"engine", "conversation-local", "conversation-online", "live-acoustic", "conversation-local-live"}
+ACOUSTIC = {"engine", "conversation-local", "conversation-online", "live-acoustic", "conversation-local-live",
+            "reading-language"}
 # These wait for the maintainer on the phone (roadmap 10.5 E4); run one at a time on request.
 MANUAL = {
     "manual-dictation": "tap the microphone once and say a sentence",
@@ -113,6 +115,33 @@ def summarize(output):
     crashed = bool(re.search(r"INSTRUMENTATION_FAILED|Process crashed", output))
     passed = tests > 0 and failed == 0 and errors == 0 and not crashed
     return passed, tests, failed + errors + int(crashed)
+
+
+def engine_events(shell, receipt):
+    """D248: the language each reading reached the engine with, from the engine's own `tts_speak_success` events
+    (engine, caller_uid, caller_pid, length, locale, rate, ...) of this app's uid within each reading's window."""
+    found = re.search(r"(?:userId|appId)=(\d+)", shell("dumpsys", "package", PACKAGE, check=False))
+    if not found:
+        return
+    uid = found.group(1)
+    events = []
+    for line in shell("logcat", "-b", "events", "-d", "-v", "epoch", "-s", "tts_speak_success", check=False).splitlines():
+        match = re.match(r"\s*(\d+\.\d+).*tts_speak_success: \[(.*)\]", line)
+        if match:
+            fields = match.group(2).split(",")
+            if len(fields) >= 6 and fields[1] == uid:
+                events.append((float(match.group(1)) * 1000, fields))
+    starts = sorted(value for key, value in receipt.items() if key.endswith(".startedAt"))
+    for name in sorted({key.split(".")[0] for key in receipt if key.endswith(".startedAt")}):
+        start = receipt[f"{name}.startedAt"]
+        # Up to 2 s after the reading, but not into the next one.
+        end = min([receipt[f"{name}.endedAt"] + 2000] + [later for later in starts if later > start])
+        spoken = [fields for at, fields in events if start <= at <= end]
+        locales = sorted({fields[4] for fields in spoken})
+        engines = sorted({fields[0] for fields in spoken})
+        print(f"  {name}: interface={receipt.get(name + '.interface')} applied={receipt.get(name + '.applied')} "
+              f"ttsSpeakSuccess={len(spoken)} locale={','.join(locales) or 'none'} engine={','.join(engines) or 'none'} "
+              f"rate={','.join(sorted({fields[5] for fields in spoken})) or 'none'}")
 
 
 def main():
@@ -233,6 +262,8 @@ def main():
             receipt = json.loads((output / file).read_text(encoding="utf-8"))
             values = " ".join(f"{key}={value}" for key, value in receipt.items())
             print(f"  {file[:-5]}: {values}")
+    if "reading-language.json" in listing and (output / "reading-language.json").is_file():
+        engine_events(shell, json.loads((output / "reading-language.json").read_text(encoding="utf-8")))
     shots = sorted(file for file in listing if file.endswith(".png"))
     if shots:
         print(f"  screenshots: {', '.join(shots)} -> {output}")

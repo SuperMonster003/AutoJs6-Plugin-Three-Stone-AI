@@ -47,6 +47,8 @@
     <string name="resident_overlay_skip">Plus tard</string>
     <string name="resident_overlay_title">Ouvrir le chat par-dessus les autres applis?</string>
     <string name="resident_paused">En pause hors charge; reprend une fois l\'appareil branché</string>
+    <string name="resident_resume_ended_text">Le système a fermé 3-Stone AI en arrière-plan, par exemple pour libérer de la mémoire. Touchez pour reprendre l\'écoute permanente</string>
+    <string name="resident_resume_note">La dernière fois, le système a fermé 3-Stone AI en arrière-plan, par exemple pour libérer de la mémoire. L\'écoute permanente a repris</string>
     <string name="resident_resume_text">Touchez pour reprendre l\'écoute permanente</string>
     <string name="resident_resume_title">Écoute permanente en pause</string>
     <string name="resident_section">Activation vocale</string>

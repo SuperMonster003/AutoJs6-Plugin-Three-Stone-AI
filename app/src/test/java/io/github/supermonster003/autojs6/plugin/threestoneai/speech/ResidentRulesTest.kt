@@ -14,7 +14,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-/** Rules of the resident listener (roadmap P6-4: D15, D27 - D32, D39, D207, D210). */
+/** Rules of the resident listener (roadmap P6-4: D15, D27 - D32, D39, D207, D210, D247). */
 class ResidentRulesTest {
     private val xiaoshi = ResidentKeywords.DEFAULT.first()
 
@@ -161,6 +161,50 @@ class ResidentRulesTest {
         assertEquals(ResidentResume.RESUME, ResidentResume.of(enabled = true, timed, 999L))
         assertEquals(ResidentResume.TURN_OFF, ResidentResume.of(enabled = true, timed, 1_000L))
         assertEquals(ResidentResume.RESUME, ResidentResume.of(enabled = true, ResidentSettings(), Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `a restart by the system only reminds while the switch is on and the time runs`() {
+        val always = ResidentSettings()
+        val timed = ResidentSettings(duration = ListeningDuration.MINUTES_10).turnedOn(1_000L)
+        val deadline = checkNotNull(timed.deadline)
+        // Commands of a visible screen or of the notification are not restarts.
+        assertEquals(ResidentStart.COMMAND, ResidentStart.of(restarted = false, enabled = true, always, 0L))
+        assertEquals(ResidentStart.COMMAND, ResidentStart.of(restarted = false, enabled = false, timed, deadline))
+        // Ended while it listened: "tap to resume", also with a listening time that still runs.
+        assertEquals(ResidentStart.REMIND, ResidentStart.of(restarted = true, enabled = true, always, Long.MAX_VALUE))
+        assertEquals(ResidentStart.REMIND, ResidentStart.of(restarted = true, enabled = true, timed, deadline - 1))
+        // The listening time ran out meanwhile: turned off without a reminder.
+        assertEquals(ResidentStart.TURN_OFF, ResidentStart.of(restarted = true, enabled = true, timed, deadline))
+        assertEquals(ResidentStart.TURN_OFF, ResidentStart.of(restarted = true, enabled = true, timed, deadline + 60_000L))
+        // Turned off by the user or by the timer: nothing.
+        assertEquals(ResidentStart.STOP, ResidentStart.of(restarted = true, enabled = false, always, 0L))
+        assertEquals(ResidentStart.STOP, ResidentStart.of(restarted = true, enabled = false, timed, deadline - 1))
+        assertEquals(ResidentStart.STOP, ResidentStart.of(restarted = true, enabled = false, timed, deadline + 1))
+    }
+
+    @Test
+    fun `a listening process ended by the system is noted once on the next visible screen`() {
+        val run = ResidentRun(pid = 4_242, startedAt = 10_000L)
+        val resume = ResidentResume.RESUME
+        // ColorOS 15 records a kill by its memory or power management as SIGNALED (2); low memory, crashes, ANRs as well.
+        listOf(2, 3, 4, 5, 6, 9, 13, 14).forEach { reason ->
+            assertTrue("$reason", ResidentEnded.of(run, currentPid = 5_000, ProcessExit(reason, 20_000L), resume))
+        }
+        assertTrue(ResidentEnded.of(run, currentPid = 5_000, ProcessExit(2, run.startedAt), resume))
+        // Force stop (10), the user, an update, a permission change, the app's own exit, unknown reasons: no note.
+        listOf(0, 1, 7, 8, 10, 11, 12, 15, 16, 99).forEach { reason ->
+            assertFalse("$reason", ResidentEnded.of(run, currentPid = 5_000, ProcessExit(reason, 20_000L), resume))
+        }
+        // The listener stopped normally (no run), or still runs in this process.
+        assertFalse(ResidentEnded.of(null, currentPid = 5_000, ProcessExit(2, 20_000L), resume))
+        assertFalse(ResidentEnded.of(run, currentPid = run.pid, ProcessExit(2, 20_000L), resume))
+        // No record of that process (before Android 11, or dropped), or a record from before it started listening.
+        assertFalse(ResidentEnded.of(run, currentPid = 5_000, exit = null, resume))
+        assertFalse(ResidentEnded.of(run, currentPid = 5_000, ProcessExit(2, run.startedAt - 1), resume))
+        // Turned off by the user or by the timer, or the listening time ran out meanwhile: no note.
+        assertFalse(ResidentEnded.of(run, currentPid = 5_000, ProcessExit(2, 20_000L), ResidentResume.NOTHING))
+        assertFalse(ResidentEnded.of(run, currentPid = 5_000, ProcessExit(2, 20_000L), ResidentResume.TURN_OFF))
     }
 
     // Other apps (D28, D31)

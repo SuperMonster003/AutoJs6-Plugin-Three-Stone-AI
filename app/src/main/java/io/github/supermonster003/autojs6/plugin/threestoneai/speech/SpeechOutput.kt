@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import java.util.Locale
 
 /** Why a reading ended before its last sentence. */
@@ -19,10 +20,12 @@ internal enum class ReadingStopReason {
 }
 
 /**
- * Reads one reply at a time through a [SpeechEngine] (roadmap D10, D12, D18, D19, D24). The engine
- * starts on first use and is replaced when the preferred engine changes. Sentences may arrive while
- * the reply streams; [endInput] marks the last one. The audio focus is held for the whole reading
- * with `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`; losing it stops the reading. Main thread only.
+ * Reads one reply at a time through a [SpeechEngine] (roadmap D10, D12, D18, D19, D24, D248). The
+ * engine starts on first use and is replaced when the preferred engine changes. Sentences may arrive
+ * while the reply streams; [endInput] marks the last one. The voice is chosen once per reply, when
+ * the first sentence that can decide it arrives; sentences before it wait. The audio focus is held
+ * for the whole reading with `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`; losing it stops the reading. Main
+ * thread only.
  */
 internal class SpeechOutput(
     context: Context,
@@ -52,8 +55,16 @@ internal class SpeechOutput(
     private var engine: SpeechEngine? = null
     private var enginePackage: String? = null
     private var engineReady = false
-    private var languages: List<Locale> = emptyList()
+    private var language = ReadingLanguage(Locale.getDefault().toLanguageTag(), null)
+
+    /** The languages chosen for this reading (D248); null until a sentence decides them. */
+    private var languages: List<Locale>? = null
     private var languageApplied = false
+
+    /** The language the engine took for the current reading; null while undecided or on its default voice. */
+    @VisibleForTesting
+    internal var appliedLanguage: Locale? = null
+        private set
     private var firstUtteranceReported = false
     private var focusRequest: AudioFocusRequest? = null
     private var holdsFocus = false
@@ -78,12 +89,7 @@ internal class SpeechOutput(
                 return
             }
             engineReady = true
-            if (queue.active) {
-                applyLanguage()
-                val pending = waiting.toList()
-                waiting.clear()
-                pending.forEach(::speak)
-            }
+            if (queue.active) speakWaiting()
         }
 
         override fun onUtteranceStarted(utteranceId: String) {
@@ -108,10 +114,11 @@ internal class SpeechOutput(
     fun sounding(graceMillis: Long): List<String> = sounding.texts(graceMillis)
 
     /**
-     * Starts reading [messageId], replacing any current reading. [languages] are tried in order
-     * (D19, D36). Returns false when the audio focus is refused, which also reports a stop.
+     * Starts reading [messageId], replacing any current reading. [language] picks the voice from the
+     * first sentence (D19, D36, D248). Returns false when the audio focus is refused, which also
+     * reports a stop.
      */
-    fun begin(messageId: Long, enginePackage: String?, languages: List<Locale>): Boolean {
+    fun begin(messageId: Long, enginePackage: String?, language: ReadingLanguage): Boolean {
         check(!shutDown)
         silence()
         queue.begin(messageId)
@@ -122,10 +129,11 @@ internal class SpeechOutput(
             return false
         }
         ensureEngine(enginePackage)
-        this.languages = languages
+        this.language = language
+        languages = null
         languageApplied = false
+        appliedLanguage = null
         firstUtteranceReported = false
-        if (engineReady) applyLanguage()
         listener.onReadingChanged(messageId)
         return true
     }
@@ -133,12 +141,21 @@ internal class SpeechOutput(
     fun append(sentences: List<String>) {
         val utterances = queue.enqueue(sentences)
         sounding.queued(utterances)
-        if (engineReady) utterances.forEach(::speak) else waiting += utterances
+        waiting += utterances
+        if (languages == null) {
+            languages = utterances.firstNotNullOfOrNull { utterance -> language.decide(utterance.text) }
+                ?.map(Locale::forLanguageTag)
+        }
+        if (engineReady) speakWaiting()
     }
 
     /** No more sentences follow; the reading finishes once the queued ones are spoken. */
     fun endInput() {
         val messageId = queue.messageId ?: return
+        if (languages == null) {
+            languages = language.fallback.map(Locale::forLanguageTag)
+            if (engineReady) speakWaiting()
+        }
         if (queue.endInput()) complete(messageId)
     }
 
@@ -165,13 +182,27 @@ internal class SpeechOutput(
         engine = SpeechEngines.factory.create(context, packageName, callbacks)
     }
 
-    private fun applyLanguage() {
+    /** Speaks what waited for the engine or for the language, once both are there. */
+    private fun speakWaiting() {
+        val chosen = languages ?: return
+        applyLanguage(chosen)
+        val pending = waiting.toList()
+        waiting.clear()
+        pending.forEach(::speak)
+    }
+
+    /**
+     * Tries [chosen] in order (D248): the reply's language, then the preferred ones; only when none
+     * is available the engine's default voice reads, reported once for the reply's language.
+     */
+    private fun applyLanguage(chosen: List<Locale>) {
         if (languageApplied) return
         val current = engine ?: return
         languageApplied = true
-        if (languages.any(current::setLanguage)) return
+        appliedLanguage = chosen.firstOrNull(current::setLanguage)
+        if (appliedLanguage != null) return
         current.useDefaultVoice()
-        val reported = languages.lastOrNull() ?: return
+        val reported = chosen.firstOrNull() ?: return
         if (REPORTED_LANGUAGES.add(reported.toLanguageTag())) listener.onLanguageUnavailable(reported)
     }
 

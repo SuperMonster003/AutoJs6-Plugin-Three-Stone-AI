@@ -183,8 +183,11 @@ internal object ResidentNotifications {
         runCatching { manager(context).notify(STOPPED_ID, notification) }
     }
 
-    /** After a reboot or an update (D30, D207): opening the chat resumes the listener. */
-    fun resume(context: Context) {
+    /**
+     * After a reboot or an update (D30, D207), or after the system [ended] the process while the listener ran (D247):
+     * opening the chat resumes the listener.
+     */
+    fun resume(context: Context, ended: Boolean = false) {
         val localized = AppConfiguration.wrap(context)
         val open = PendingIntent.getActivity(
             context,
@@ -192,10 +195,12 @@ internal object ResidentNotifications {
             Intent(context, ChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val text = localized.getString(if (ended) R.string.resident_resume_ended_text else R.string.resident_resume_text)
         val notification = builder(context, localized, ALERT_CHANNEL)
             .setSmallIcon(R.drawable.ic_mic_24)
             .setContentTitle(localized.getString(R.string.resident_resume_title))
-            .setContentText(localized.getString(R.string.resident_resume_text))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_REMINDER)

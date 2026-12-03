@@ -19,7 +19,8 @@
         "Resident listening gets along with the other uses of the microphone in 3-Macaw Speech: while you dictate in the chat or use its recognizer sheet, digital assistant or recognition service, it pauses and resumes afterwards by itself. After a restart or an update a \"Resident listening paused\" notification appears; tap it or open the app once to resume, it never starts recording on its own"
       ],
       "fix": [
-        "On systems that freeze background apps, such as HyperOS, a sentence sent from the 3-Macaw Speech digital assistant was sometimes neither shown nor sent: the chat kept waiting for the frozen AutoJs6 to answer with its appearance settings. Now it waits at most 1 second, then goes on with the appearance it remembered last"
+        "On systems that freeze background apps, such as HyperOS, a sentence sent from the 3-Macaw Speech digital assistant was sometimes neither shown nor sent: the chat kept waiting for the frozen AutoJs6 to answer with its appearance settings. Now it waits at most 1 second, then goes on with the appearance it remembered last",
+        "When the plugin follows AutoJs6 and AutoJs6's night mode is set to follow the system, the first cold start after the system switched between light and dark still drew the splash screen in the previous night mode and then jumped to the right appearance. The splash screen now changes with the system (Android 12 and later)"
       ],
       "improvement": [
         "With resident listening on, 3-Stone AI keeps running in the background, so a local model used in the chat (Gemma 4 E2B takes about 1.5 GB, for example) and the speech engine are now released from memory after 5 idle minutes and loaded again when needed; the first sentence of the next answer comes about 0.6 - 0.9 s later. Online models are not affected"

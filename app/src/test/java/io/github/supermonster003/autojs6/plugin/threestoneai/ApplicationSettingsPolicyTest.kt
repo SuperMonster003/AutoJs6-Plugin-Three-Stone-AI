@@ -20,20 +20,6 @@ class ApplicationSettingsPolicyTest {
 
     @Test
     fun `the system records the resolved night mode for the starting window (D224)`() {
-        fun host(dark: Boolean) = AutoJs6HostSettingsResult(
-            AutoJs6HostAvailability.AVAILABLE,
-            AutoJs6HostSettingsSnapshot(
-                hostVersionCode = 6642L,
-                hostVersionName = "6.8.1",
-                themeColorPrimary = 0xFF000000.toInt(),
-                themeColorPrimaryDark = 0xFF000000.toInt(),
-                themeColorAccent = 0xFF000000.toInt(),
-                darkModePolicy = if (dark) AutoJs6DarkModePolicy.DARK else AutoJs6DarkModePolicy.LIGHT,
-                darkModeActive = dark,
-                languageTag = "zh-CN",
-                resolvedLanguageTag = "zh-CN",
-            ),
-        )
         val policy = ApplicationNightModePolicy
 
         assertEquals(UiModeManager.MODE_NIGHT_YES, policy.mode(AppDarkMode.DARK, null))
@@ -41,6 +27,21 @@ class ApplicationSettingsPolicyTest {
         assertEquals(UiModeManager.MODE_NIGHT_AUTO, policy.mode(AppDarkMode.FOLLOW_SYSTEM, host(dark = true)))
         assertEquals(UiModeManager.MODE_NIGHT_NO, policy.mode(AppDarkMode.FOLLOW_AUTOJS6, host(dark = false)))
         assertEquals(UiModeManager.MODE_NIGHT_YES, policy.mode(AppDarkMode.FOLLOW_AUTOJS6, host(dark = true)))
+        // Splash Q4: an AutoJs6 that follows the system is recorded as automatic, whatever its night mode of the moment.
+        listOf(false, true).forEach { dark ->
+            assertEquals(
+                UiModeManager.MODE_NIGHT_AUTO,
+                policy.mode(AppDarkMode.FOLLOW_AUTOJS6, host(dark, AutoJs6DarkModePolicy.FOLLOW_SYSTEM)),
+            )
+            assertEquals(
+                UiModeManager.MODE_NIGHT_YES,
+                policy.mode(AppDarkMode.DARK, host(dark, AutoJs6DarkModePolicy.FOLLOW_SYSTEM)),
+            )
+            assertEquals(
+                UiModeManager.MODE_NIGHT_NO,
+                policy.mode(AppDarkMode.LIGHT, host(dark, AutoJs6DarkModePolicy.FOLLOW_SYSTEM)),
+            )
+        }
         // AutoJs6 gone for good: follow the system again.
         listOf(AutoJs6HostAvailability.NOT_INSTALLED, AutoJs6HostAvailability.DISABLED).forEach { absent ->
             assertEquals(
@@ -156,6 +157,40 @@ class ApplicationSettingsPolicyTest {
         assertEquals(false, AppSettingsPolicy.resolveDarkMode(AppDarkMode.LIGHT, true))
         assertEquals(true, AppSettingsPolicy.resolveDarkMode(AppDarkMode.DARK, false))
     }
+
+    @Test
+    fun `following AutoJs6 draws its night mode and the system's for an AutoJs6 that follows the system`() {
+        listOf(false, true).forEach { system ->
+            listOf(false, true).forEach { active ->
+                val fixed = host(active).snapshot
+                val following = host(active, AutoJs6DarkModePolicy.FOLLOW_SYSTEM).snapshot
+                assertEquals(active, AppSettingsPolicy.resolveDarkMode(AppDarkMode.FOLLOW_AUTOJS6, fixed, system))
+                // Splash Q4: its night mode of the moment may be older than the system's.
+                assertEquals(system, AppSettingsPolicy.resolveDarkMode(AppDarkMode.FOLLOW_AUTOJS6, following, system))
+                listOf(fixed, following, null).forEach { snapshot ->
+                    assertEquals(system, AppSettingsPolicy.resolveDarkMode(AppDarkMode.FOLLOW_SYSTEM, snapshot, system))
+                    assertEquals(false, AppSettingsPolicy.resolveDarkMode(AppDarkMode.LIGHT, snapshot, system))
+                    assertEquals(true, AppSettingsPolicy.resolveDarkMode(AppDarkMode.DARK, snapshot, system))
+                }
+            }
+            assertEquals(system, AppSettingsPolicy.resolveDarkMode(AppDarkMode.FOLLOW_AUTOJS6, null, system))
+        }
+    }
+
+    private fun host(dark: Boolean, policy: AutoJs6DarkModePolicy? = null) = AutoJs6HostSettingsResult(
+        AutoJs6HostAvailability.AVAILABLE,
+        AutoJs6HostSettingsSnapshot(
+            hostVersionCode = 6642L,
+            hostVersionName = "6.8.1",
+            themeColorPrimary = 0xFF000000.toInt(),
+            themeColorPrimaryDark = 0xFF000000.toInt(),
+            themeColorAccent = 0xFF000000.toInt(),
+            darkModePolicy = policy ?: if (dark) AutoJs6DarkModePolicy.DARK else AutoJs6DarkModePolicy.LIGHT,
+            darkModeActive = dark,
+            languageTag = "zh-CN",
+            resolvedLanguageTag = "zh-CN",
+        ),
+    )
 
     @Test
     fun `follow AutoJs6 language uses the host resolved compatible tag`() {

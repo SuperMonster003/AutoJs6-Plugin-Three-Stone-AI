@@ -86,6 +86,18 @@ internal object AppSettingsPolicy {
         AppDarkMode.DARK -> true
     }
 
+    /**
+     * Following AutoJs6 draws its night mode; an AutoJs6 that follows the system draws the system's (Splash Q4), which
+     * may have changed since [host] was read or stored. Without a host snapshot following AutoJs6 falls back to the
+     * system.
+     */
+    fun resolveDarkMode(mode: AppDarkMode, host: AutoJs6HostSettingsSnapshot?, systemDark: Boolean): Boolean =
+        if (mode == AppDarkMode.FOLLOW_AUTOJS6 && host != null) {
+            if (host.darkModePolicy == AutoJs6DarkModePolicy.FOLLOW_SYSTEM) systemDark else host.darkModeActive
+        } else {
+            resolveDarkMode(mode, systemDark)
+        }
+
     fun resolveLanguageTag(
         language: AppLanguage,
         autoJs6ResolvedLanguageTag: String?,

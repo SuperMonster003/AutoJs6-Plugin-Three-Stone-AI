@@ -67,11 +67,7 @@ internal object AppConfiguration {
         val configuration = Configuration(base.resources.configuration)
         val systemDark = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
-        val resolvedDark = if (settings.darkMode == AppDarkMode.FOLLOW_AUTOJS6 && host != null) {
-            host.darkModeActive
-        } else {
-            AppSettingsPolicy.resolveDarkMode(settings.darkMode, systemDark)
-        }
+        val resolvedDark = AppSettingsPolicy.resolveDarkMode(settings.darkMode, host, systemDark)
         configuration.uiMode = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or
             if (resolvedDark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
 
@@ -98,7 +94,9 @@ internal object ApplicationNightModePolicy {
     /**
      * A [UiModeManager] `MODE_NIGHT_*` value, or null to keep the recorded one: following AutoJs6
      * whose settings are not known yet (a cold start before the first host refresh) must not reset
-     * the remembered host appearance to the system's.
+     * the remembered host appearance to the system's. An AutoJs6 that follows the system is
+     * recorded as automatic, not as its night mode of the moment (Splash Q4): a recorded dark or
+     * light would draw the next starting window in it after the system changed.
      */
     fun mode(darkMode: AppDarkMode, host: AutoJs6HostSettingsResult?): Int? = when (darkMode) {
         AppDarkMode.DARK -> UiModeManager.MODE_NIGHT_YES
@@ -107,10 +105,11 @@ internal object ApplicationNightModePolicy {
         AppDarkMode.FOLLOW_AUTOJS6 -> {
             val snapshot = host?.snapshot
             when {
-                snapshot != null ->
-                    if (snapshot.darkModeActive) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
-                host?.definitiveAbsence == true -> UiModeManager.MODE_NIGHT_AUTO
-                else -> null
+                snapshot == null ->
+                    if (host?.definitiveAbsence == true) UiModeManager.MODE_NIGHT_AUTO else null
+                snapshot.darkModePolicy == AutoJs6DarkModePolicy.FOLLOW_SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                snapshot.darkModeActive -> UiModeManager.MODE_NIGHT_YES
+                else -> UiModeManager.MODE_NIGHT_NO
             }
         }
     }
@@ -119,6 +118,10 @@ internal object ApplicationNightModePolicy {
 internal object ApplicationNightModeSync {
     @Volatile
     private var applied: Int? = null
+
+    /** The mode last handed to the system by this process, whether or not the system took it. */
+    @Volatile
+    private var requested: Int? = null
 
     /** The mode last handed to the system by this process; null before the first change. */
     internal val appliedForTest: Int?
@@ -131,11 +134,23 @@ internal object ApplicationNightModeSync {
      */
     fun sync(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val resolved = ApplicationSettingsResolver.resolve(context)
-        val mode = ApplicationNightModePolicy.mode(resolved.settings.darkMode, resolved.hostResult) ?: return
+        val mode = mode(context) ?: return
+        requested = mode
         if (applied == mode) return
         val manager = context.getSystemService(UiModeManager::class.java) ?: return
         runCatching { manager.setApplicationNightMode(mode) }.onSuccess { applied = mode }
+    }
+
+    /**
+     * Whether [sync] would hand another mode to the system. A mode the system refused once does
+     * not count again, so a screen recreated for it is not recreated over and over.
+     */
+    fun pending(context: Context): Boolean = mode(context).let { it != null && it != requested }
+
+    private fun mode(context: Context): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val resolved = ApplicationSettingsResolver.resolve(context)
+        return ApplicationNightModePolicy.mode(resolved.settings.darkMode, resolved.hostResult)
     }
 }
 
@@ -428,8 +443,12 @@ abstract class ConfiguredActivity : AppCompatActivity() {
             if (expected != appearanceGeneration || isFinishing || isDestroyed) return@refresh
             AutoJs6HostSettingsClient.accept(applicationContext, next)
             if (recreationRequested) return@refresh
+            // AutoJs6 beginning to follow the system changes the recorded mode, and in a process started under another
+            // recorded mode, which the configuration takes as the system's, the screen only once the new one is
+            // recorded (Splash Q4); recreate() records it first.
             if (!interacted && !hasUnconfirmedDialog() && !defersAppearanceRecreation() &&
-                currentHostAppearanceSignature() != appliedHostAppearanceSignature) {
+                (currentHostAppearanceSignature() != appliedHostAppearanceSignature ||
+                    ApplicationNightModeSync.pending(systemContext))) {
                 recreationRequested = true
                 recreate()
             } else {

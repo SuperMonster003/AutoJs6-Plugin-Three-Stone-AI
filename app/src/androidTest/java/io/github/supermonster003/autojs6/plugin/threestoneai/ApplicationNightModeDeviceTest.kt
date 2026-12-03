@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
@@ -29,11 +30,14 @@ import java.util.concurrent.atomic.AtomicReference
  * until the next process start, which `device_splash_night_mode.py` covers frame by frame. Run the
  * class once with the system dark and once with it light: with the system light, following the
  * system after a recorded dark mode must draw the screen light. The appearance settings are
- * restored afterwards and the original mode recorded again.
+ * restored afterwards and the original mode recorded again. Splash Q4: an AutoJs6 that follows the
+ * system is recorded as automatic; [AutoJs6HostSettingsClient.reader] stands for AutoJs6 where a
+ * case needs a given host.
  */
 class ApplicationNightModeDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
+    private val held = InstrumentationRegistry.getArguments().getString("held")
 
     @Before
     fun requireApi31() {
@@ -72,8 +76,103 @@ class ApplicationNightModeDeviceTest {
         assumeTrue("AutoJs6 must be installed and expose its settings", host.snapshot != null)
         save(AppDarkMode.FOLLOW_AUTOJS6)
         val displayed = openSettings()
-        val dark = checkNotNull(host.snapshot).darkModeActive
-        awaitRecorded(if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO, expectDark = dark, displayed = displayed)
+        val snapshot = checkNotNull(host.snapshot)
+        val dark = snapshot.darkModeActive
+        val mode = when {
+            // Splash Q4: an AutoJs6 that follows the system is recorded as automatic.
+            snapshot.darkModePolicy == AutoJs6DarkModePolicy.FOLLOW_SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            dark -> UiModeManager.MODE_NIGHT_YES
+            else -> UiModeManager.MODE_NIGHT_NO
+        }
+        awaitRecorded(mode, expectDark = dark, displayed = displayed)
+    }
+
+    /**
+     * Splash Q4, on a screen that stays open: AutoJs6 begins to follow the system while its night mode, and so the
+     * screen, stays the same. The recorded mode becomes automatic without anything else changing.
+     */
+    @Test
+    fun aHostThatBeginsToFollowTheSystemOnAnOpenScreenIsRecordedAsAutomatic() {
+        assumeTrue(held == null)
+        val system = fixedSystemNight()
+        assumeTrue("needs a fixed system night mode", system != null)
+        val dark = checkNotNull(system)
+        withRestoredAppearance {
+            val fixed = AutoJs6HostSettingsResult(
+                AutoJs6HostAvailability.AVAILABLE,
+                hostSnapshot(if (dark) AutoJs6DarkModePolicy.DARK else AutoJs6DarkModePolicy.LIGHT),
+            )
+            withHost(fixed) {
+                save(AppDarkMode.FOLLOW_AUTOJS6)
+                awaitRecorded(
+                    if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO,
+                    expectDark = dark,
+                    displayed = openSettings(),
+                )
+                AutoJs6HostSettingsClient.reader = { hostFollowingTheSystem(fixed) }
+                assertSystem(openSettingsAndChange { })
+                assertEquals(UiModeManager.MODE_NIGHT_AUTO, ApplicationNightModeSync.appliedForTest)
+                assertFalse(ApplicationNightModeSync.pending(context))
+            }
+        }
+    }
+
+    /**
+     * Splash Q3, for a process that started under a recorded mode differing from the system: run
+     * `-e held DARK|LIGHT -e class ...#hold` before it, in its own process. Choosing to follow the system in the
+     * settings draws the screen in the night mode of the system and records automatic.
+     */
+    @Test
+    fun choosingToFollowTheSystemInTheSettingsDrawsTheSystem() {
+        assumeTrue(held == null)
+        withRestoredAppearance {
+            // Starts as hold() left the process: drawn in the recorded mode. The settings screen saves and recreates.
+            val dark = openSettingsAndChange { activity ->
+                save(AppDarkMode.FOLLOW_SYSTEM)
+                activity.recreate()
+            }
+            assertSystem(dark)
+            assertEquals(UiModeManager.MODE_NIGHT_AUTO, ApplicationNightModeSync.appliedForTest)
+            assertFalse(ApplicationNightModeSync.pending(context))
+        }
+    }
+
+    /**
+     * Splash Q4, run like [choosingToFollowTheSystemInTheSettingsDrawsTheSystem] after `#hold`: AutoJs6 (stood for by
+     * [AutoJs6HostSettingsClient.reader]) follows the system and the settings begin to follow AutoJs6. The screen is
+     * drawn in the night mode of the system and the recorded mode is automatic.
+     */
+    @Test
+    fun aHostThatBeginsToFollowTheSystemDrawsTheSystem() {
+        assumeTrue(held == null)
+        withRestoredAppearance {
+            withHost(hostFollowingTheSystem(AutoJs6HostSettingsClient.query(context))) {
+                val dark = openSettingsAndChange { activity ->
+                    save(AppDarkMode.FOLLOW_AUTOJS6)
+                    activity.recreate()
+                }
+                assertSystem(dark)
+                assertEquals(UiModeManager.MODE_NIGHT_AUTO, ApplicationNightModeSync.appliedForTest)
+                assertFalse(ApplicationNightModeSync.pending(context))
+            }
+        }
+    }
+
+    /** Records [held] (`-e held DARK|LIGHT`) for the next process; device scripts only. */
+    @Test
+    fun hold() {
+        assumeTrue("only with -e held", held != null)
+        val dark = when (held) {
+            "DARK" -> true
+            "LIGHT" -> false
+            else -> error("held is DARK or LIGHT")
+        }
+        save(if (dark) AppDarkMode.DARK else AppDarkMode.LIGHT)
+        awaitRecorded(
+            if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO,
+            expectDark = dark,
+            displayed = openSettings(),
+        )
     }
 
     /**
@@ -133,6 +232,73 @@ class ApplicationNightModeDeviceTest {
         return night
     }
 
+    /**
+     * Opens the settings screen, lets the host refresh settle, runs [change] on it and returns whether the screen it
+     * leaves is drawn dark.
+     */
+    private fun openSettingsAndChange(change: (AppSettingsActivity) -> Unit): Boolean {
+        var dark = false
+        ActivityScenario.launch<AppSettingsActivity>(Intent(context, AppSettingsActivity::class.java)).use { scenario ->
+            SystemClock.sleep(SETTLE_MILLIS)
+            scenario.onActivity(change)
+            SystemClock.sleep(2 * SETTLE_MILLIS)
+            scenario.onActivity { activity ->
+                dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                    Configuration.UI_MODE_NIGHT_YES
+                assertEquals("the palette follows the configuration", dark, activity.appPalette.isDark)
+            }
+        }
+        return dark
+    }
+
+    private fun assertSystem(dark: Boolean) {
+        // Automatic and custom schedules depend on the time of day; only fixed system modes are compared.
+        when (fixedSystemNight()) {
+            true -> assertTrue("system dark", dark)
+            false -> assertFalse("system light", dark)
+            null -> Unit
+        }
+    }
+
+    /** Whether the system is fixed to dark or light; null for an automatic or custom schedule. */
+    private fun fixedSystemNight(): Boolean? = when (context.getSystemService(UiModeManager::class.java).nightMode) {
+        UiModeManager.MODE_NIGHT_YES -> true
+        UiModeManager.MODE_NIGHT_NO -> false
+        else -> null
+    }
+
+    /** A snapshot of AutoJs6 with [policy], in the colors and language of the installed one when it answers. */
+    private fun hostSnapshot(policy: AutoJs6DarkModePolicy, base: AutoJs6HostSettingsResult = AutoJs6HostSettingsClient.query(context)) =
+        (base.snapshot ?: DEFAULT_HOST).copy(
+            darkModePolicy = policy,
+            darkModeActive = when (policy) {
+                AutoJs6DarkModePolicy.DARK -> true
+                AutoJs6DarkModePolicy.LIGHT -> false
+                // What an AutoJs6 that follows the system reports as its night mode.
+                AutoJs6DarkModePolicy.FOLLOW_SYSTEM -> fixedSystemNight() == true
+            },
+        )
+
+    private fun hostFollowingTheSystem(base: AutoJs6HostSettingsResult) =
+        AutoJs6HostSettingsResult(AutoJs6HostAvailability.AVAILABLE, hostSnapshot(AutoJs6DarkModePolicy.FOLLOW_SYSTEM, base))
+
+    /**
+     * Runs [block] with [host] standing for AutoJs6, already known to this process. The copy of the host settings the
+     * stand-in reached is put back afterwards.
+     */
+    private fun withHost(host: AutoJs6HostSettingsResult, block: () -> Unit) {
+        val reader = AutoJs6HostSettingsClient.reader
+        val copy = context.getSharedPreferences(AutoJs6HostSettingsCopy.FILE, Context.MODE_PRIVATE).all.toMap()
+        AutoJs6HostSettingsClient.reader = { host }
+        AutoJs6HostSettingsClient.publish(host)
+        try {
+            block()
+        } finally {
+            AutoJs6HostSettingsClient.reader = reader
+            replaceAll(copy, AutoJs6HostSettingsCopy.FILE)
+        }
+    }
+
     /** Waits until this process recorded [mode]; [displayed] is the night mode the screen was drawn with. */
     private fun awaitRecorded(mode: Int, expectDark: Boolean?, displayed: Int) {
         val deadline = SystemClock.uptimeMillis() + 10_000L
@@ -176,8 +342,8 @@ class ApplicationNightModeDeviceTest {
         }
     }
 
-    private fun replaceAll(values: Map<String, *>) {
-        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    private fun replaceAll(values: Map<String, *>, file: String = PREFERENCES) {
+        val preferences = context.getSharedPreferences(file, Context.MODE_PRIVATE)
         val restored = preferences.edit().clear().apply {
             values.forEach { (key, value) ->
                 when (value) {
@@ -217,5 +383,17 @@ class ApplicationNightModeDeviceTest {
     private companion object {
         const val PREFERENCES = "application-settings"
         const val COLD_START_BACKUP = "night-mode-cold-start-backup.json"
+        const val SETTLE_MILLIS = 1_500L
+        val DEFAULT_HOST = AutoJs6HostSettingsSnapshot(
+            hostVersionCode = 6642L,
+            hostVersionName = "6.8.1",
+            themeColorPrimary = 0xFFFFDEAD.toInt(),
+            themeColorPrimaryDark = 0xFFFFDEAD.toInt(),
+            themeColorAccent = 0xFFFFDEAD.toInt(),
+            darkModePolicy = AutoJs6DarkModePolicy.FOLLOW_SYSTEM,
+            darkModeActive = false,
+            languageTag = "auto",
+            resolvedLanguageTag = "en-US",
+        )
     }
 }

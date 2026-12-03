@@ -114,7 +114,10 @@ internal object AutoJs6HostSettingsClient {
      * system's and the refresh only recreates the screen when AutoJs6 changed meanwhile.
      */
     fun query(context: Context): AutoJs6HostSettingsResult =
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) cached(context) else runCatching { read(context.applicationContext) }.getOrDefault(AutoJs6HostSettingsResult(AutoJs6HostAvailability.CONTRACT_UNAVAILABLE))
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) cached(context) else runCatching { reader(context.applicationContext) }.getOrDefault(AutoJs6HostSettingsResult(AutoJs6HostAvailability.CONTRACT_UNAVAILABLE))
+
+    /** The source of every read; device tests replace it to stand for an AutoJs6 that follows the system. */
+    @Volatile internal var reader: (Context) -> AutoJs6HostSettingsResult = ::read
 
     private fun cached(context: Context): AutoJs6HostSettingsResult = cached ?: run {
         val stored = runCatching { AutoJs6HostSettingsCopy.fromStored(preferences(context).all) }.getOrNull()
@@ -129,7 +132,7 @@ internal object AutoJs6HostSettingsClient {
 
     fun refresh(context: Context, result: (AutoJs6HostSettingsResult) -> Unit) {
         val app = context.applicationContext
-        worker.execute { val next = runCatching { read(app) }.getOrDefault(AutoJs6HostSettingsResult(AutoJs6HostAvailability.CONTRACT_UNAVAILABLE)); main.post { result(next) } }
+        worker.execute { val next = runCatching { reader(app) }.getOrDefault(AutoJs6HostSettingsResult(AutoJs6HostAvailability.CONTRACT_UNAVAILABLE)); main.post { result(next) } }
     }
 
     /** Replaces the value in this process only (instrumentation). */

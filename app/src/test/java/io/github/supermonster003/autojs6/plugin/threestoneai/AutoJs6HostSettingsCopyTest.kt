@@ -1,5 +1,6 @@
 package io.github.supermonster003.autojs6.plugin.threestoneai
 
+import android.app.UiModeManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -28,6 +29,38 @@ class AutoJs6HostSettingsCopyTest {
         assertEquals(snapshot, AutoJs6HostSettingsCopy.fromStored(entries))
         val light = snapshot.copy(darkModePolicy = AutoJs6DarkModePolicy.FOLLOW_SYSTEM, darkModeActive = false, resolvedLanguageTag = "en")
         assertEquals(light, AutoJs6HostSettingsCopy.fromStored(AutoJs6HostSettingsCopy.entries(light)))
+    }
+
+    @Test
+    fun `a new process from the copy of an AutoJs6 that follows the system takes the system and records automatic`() {
+        listOf(false, true).forEach { stored ->
+            val following = snapshot.copy(darkModePolicy = AutoJs6DarkModePolicy.FOLLOW_SYSTEM, darkModeActive = stored)
+            val copy = AutoJs6HostSettingsCopy.fromStored(AutoJs6HostSettingsCopy.entries(following))
+            assertEquals(AutoJs6DarkModePolicy.FOLLOW_SYSTEM, copy?.darkModePolicy)
+            // Splash Q4: the system may have changed since the copy was stored.
+            listOf(false, true).forEach { system ->
+                assertEquals(system, AppSettingsPolicy.resolveDarkMode(AppDarkMode.FOLLOW_AUTOJS6, copy, system))
+            }
+            assertEquals(
+                UiModeManager.MODE_NIGHT_AUTO,
+                ApplicationNightModePolicy.mode(
+                    AppDarkMode.FOLLOW_AUTOJS6,
+                    AutoJs6HostSettingsResult(AutoJs6HostAvailability.AVAILABLE, copy),
+                ),
+            )
+        }
+        // A copy of an AutoJs6 fixed to dark keeps drawing and recording dark until AutoJs6 answers.
+        val fixed = AutoJs6HostSettingsCopy.fromStored(AutoJs6HostSettingsCopy.entries(snapshot))
+        listOf(false, true).forEach { system ->
+            assertEquals(true, AppSettingsPolicy.resolveDarkMode(AppDarkMode.FOLLOW_AUTOJS6, fixed, system))
+        }
+        assertEquals(
+            UiModeManager.MODE_NIGHT_YES,
+            ApplicationNightModePolicy.mode(
+                AppDarkMode.FOLLOW_AUTOJS6,
+                AutoJs6HostSettingsResult(AutoJs6HostAvailability.AVAILABLE, fixed),
+            ),
+        )
     }
 
     @Test

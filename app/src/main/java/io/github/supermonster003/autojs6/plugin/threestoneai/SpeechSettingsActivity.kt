@@ -10,6 +10,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechA
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechStatus
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudProvider
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentListener
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentScreen
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeechAvailability
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeechAvailabilityPolicy
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.SpeechDeviceProbe
@@ -35,6 +36,9 @@ class SpeechSettingsActivity : ConfiguredActivity() {
     private var macawAvailability: MacawSpeechAvailability? = null
     private var cancelMacawProbe: (() -> Unit)? = null
     private var statusRow: SettingRow? = null
+    private val residentScreen = ResidentScreen(this) {
+        showSnackbar(findViewById(android.R.id.content), getString(R.string.resident_resume_note), Snackbar.LENGTH_LONG)
+    }
 
     @VisibleForTesting
     internal lateinit var resident: ResidentSettingsSection
@@ -71,20 +75,25 @@ class SpeechSettingsActivity : ConfiguredActivity() {
             recreate()
             return
         }
-        // An enabled resident listener that stopped starts again on a visible screen (D30); when the system ended its last
-        // process in the background without restarting it, the screen says so once (D247).
-        if (ResidentListener.resume(this)) {
-            showSnackbar(findViewById(android.R.id.content), getString(R.string.resident_resume_note), Snackbar.LENGTH_LONG)
-        }
+        // An enabled resident listener that stopped starts again on a visible screen, with the user at the phone (D30,
+        // D249); when the system ended its last process in the background without restarting it, the screen says so once
+        // (D247).
+        residentScreen.onResume()
         resident.onResume()
         probeMacaw()
     }
 
     override fun onPause() {
+        residentScreen.onPause()
         resident.onPause()
         cancelMacawProbe?.invoke()
         cancelMacawProbe = null
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        residentScreen.onWindowFocusChanged(hasFocus)
     }
 
     private fun probeMacaw() {

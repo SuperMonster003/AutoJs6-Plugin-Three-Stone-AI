@@ -24,7 +24,7 @@
       ],
       "improvement": [
         "With resident listening on, 3-Stone AI keeps running in the background, so a local model used in the chat (Gemma 4 E2B takes about 1.5 GB, for example) and the speech engine are now released from memory after 5 idle minutes and loaded again when needed; the first sentence of the next answer comes about 0.6 - 0.9 s later. Online models are not affected",
-        "The reading language now follows the reply itself: its first sentence decides, so with an English interface a Chinese reply is read with a Chinese voice, and Japanese, Korean, Russian and Arabic replies likewise; English and other text in Latin letters still uses the app's language. This applies to automatic reading in the chat, answers after a wake word and \"Read aloud\" on a reply"
+        "The reading language now follows the reply itself: its first sentence decides, so with an English interface a Chinese reply is read with a Chinese voice, and Japanese, Korean, Russian and Arabic replies likewise; English and other text in Latin letters is read with an English voice when the app's language is not written in Latin letters (such as Chinese or Japanese; the phone needs an English or Chinese-English voice), and still in the app's language when it is (such as French). This applies to automatic reading in the chat, answers after a wake word and \"Read aloud\" on a reply"
       ]
     },
     "v1.9.0": {

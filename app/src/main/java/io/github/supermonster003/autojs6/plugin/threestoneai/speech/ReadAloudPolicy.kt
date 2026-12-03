@@ -45,17 +45,26 @@ internal object ReadAloudPolicy {
         listOfNotNull(voiceCommandTag, interfaceTag).distinct()
 
     /**
-     * Engine languages to try for a reply whose first speakable sentence is [sentence] (roadmap D248, revises D19): the
-     * script of the sentence picks the language once per reply. A preferred language (the voice command's, then the
-     * interface's) that writes in that script keeps its place and region; otherwise the script's language comes first
-     * and the preferred ones follow. Latin letters or no decidable script keep the preferred languages.
+     * Engine languages to try for a reply whose first speakable sentence is [sentence] (roadmap D248, revises D19; D249,
+     * revises D248 for Latin letters): the script of the sentence picks the language once per reply. A preferred language
+     * (the voice command's, then the interface's) that writes in that script keeps its place and region; otherwise the
+     * script's language comes first and the preferred ones follow. Latin letters work the same way, with English
+     * ([ENGLISH]) for the script and the preferred languages that write in Latin letters ([ReplyScript.writesLatin]) as
+     * the compatible ones. Text whose script cannot be decided keeps the preferred languages.
      */
     fun languageTags(sentence: String, interfaceTag: String, voiceCommandTag: String?): List<String> {
         val preferred = languageTags(interfaceTag, voiceCommandTag)
-        val script = ReplyScript.of(sentence) ?: return preferred
-        val compatible = preferred.firstOrNull(script::writes) ?: return (listOf(script.languageTag) + preferred).distinct()
+        val script = ReplyScript.of(sentence)
+        val compatible = when {
+            script != null -> preferred.firstOrNull(script::writes) ?: script.languageTag
+            ReplyScript.latin(sentence) -> preferred.firstOrNull { ReplyScript.writesLatin(it) } ?: ENGLISH
+            else -> return preferred
+        }
         return (listOf(compatible) + preferred).distinct()
     }
+
+    /** What a reply in Latin letters asks for when no preferred language writes in them (D249). */
+    const val ENGLISH = "en-US"
 }
 
 /**
@@ -72,8 +81,36 @@ internal enum class ReplyScript(val languageTag: String, private val languages: 
     fun writes(languageTag: String): Boolean = languageTag.substringBefore('-').lowercase() in languages
 
     companion object {
+        /**
+         * Languages written in neither Latin letters nor one of the scripts above (D249): Greek, Hebrew, Armenian,
+         * Georgian, Ethiopic, the Indic scripts, Thai, Lao, Khmer, Burmese, Tibetan, Thaana.
+         */
+        private val OTHER_SCRIPTS = setOf(
+            "el", "he", "iw", "yi", "hy", "ka", "am", "ti", "hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "or", "ta", "te",
+            "kn", "ml", "si", "th", "lo", "km", "my", "bo", "dz", "dv",
+        )
+
         /** Whether [text] has a letter at all; digits, punctuation and emoji alone cannot pick a voice. */
         fun hasLetter(text: String): Boolean = text.codePoints().anyMatch(Character::isLetter)
+
+        /**
+         * Whether the language [languageTag] writes in Latin letters (D249): neither in one of the scripts above nor in
+         * another non-Latin one; English, French, Spanish do.
+         */
+        fun writesLatin(languageTag: String): Boolean = languageTag.substringBefore('-').lowercase().let { language ->
+            entries.none { language in it.languages } && language !in OTHER_SCRIPTS
+        }
+
+        /**
+         * Whether [text] reads as Latin letters (D249): it has Latin words, [of] finds no script above that weighs as
+         * much, and no other script (Greek, Thai) weighs more, so "This is 中文 text" does and "TextToSpeech 接口的用法"
+         * does not.
+         */
+        fun latin(text: String): Boolean {
+            val weights = weigh(text)
+            val latin = weights[Character.UnicodeScript.LATIN] ?: 0
+            return latin > 0 && of(weights) == null && weights.values.all { it <= latin }
+        }
 
         /**
          * The script of [text], or null for Latin letters and for text without letters. Any kana makes it Japanese, with
@@ -81,7 +118,10 @@ internal enum class ReplyScript(val languageTag: String, private val languages: 
          * Arabic and Latin count by words, so "TextToSpeech 接口的用法" is Chinese and "This is 中文 text" is not. The
          * heaviest non-Latin script wins when it weighs at least as much as the Latin words.
          */
-        fun of(text: String): ReplyScript? {
+        fun of(text: String): ReplyScript? = of(weigh(text))
+
+        /** The weight of each script in [text]: Han characters and kana one each, other scripts one per word. */
+        private fun weigh(text: String): Map<Character.UnicodeScript, Int> {
             val weights = HashMap<Character.UnicodeScript, Int>()
             var previous: Character.UnicodeScript? = null
             text.codePoints().forEach { codePoint ->
@@ -96,6 +136,10 @@ internal enum class ReplyScript(val languageTag: String, private val languages: 
                 }
                 previous = script
             }
+            return weights
+        }
+
+        private fun of(weights: Map<Character.UnicodeScript, Int>): ReplyScript? {
             val han = weights[Character.UnicodeScript.HAN] ?: 0
             val kana = (weights[Character.UnicodeScript.HIRAGANA] ?: 0) + (weights[Character.UnicodeScript.KATAKANA] ?: 0)
             val candidates = listOf(

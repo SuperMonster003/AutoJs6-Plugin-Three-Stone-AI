@@ -24,7 +24,7 @@
       ],
       "improvement": [
         "Avec l'écoute permanente active, 3-Stone AI reste en marche en arrière-plan; un modèle local utilisé dans la discussion (Gemma 4 E2B occupe par exemple environ 1,5 Go) et le moteur de lecture sont donc désormais libérés de la mémoire après 5 minutes d'inactivité et rechargés au besoin; la première phrase de la réponse suivante arrive environ 0,6 - 0,9 s plus tard. Les modèles en ligne ne sont pas concernés",
-        "La langue de lecture suit désormais la réponse elle-même: sa première phrase décide, si bien qu'avec une interface en anglais une réponse en chinois est lue avec une voix chinoise, et de même pour les réponses en japonais, coréen, russe et arabe; l'anglais et les autres textes en alphabet latin utilisent toujours la langue de l'application. Cela vaut pour la lecture automatique dans la discussion, les réponses après un mot d'activation et \"Lire à voix haute\" sur une réponse"
+        "La langue de lecture suit désormais la réponse elle-même: sa première phrase décide, si bien qu'avec une interface en anglais une réponse en chinois est lue avec une voix chinoise, et de même pour les réponses en japonais, coréen, russe et arabe; l'anglais et les autres textes en alphabet latin sont lus avec une voix anglaise quand la langue de l'application ne s'écrit pas en alphabet latin (comme le chinois ou le japonais; le téléphone doit avoir une voix anglaise ou chinois-anglais), et toujours dans la langue de l'application quand elle s'écrit en alphabet latin (comme le français). Cela vaut pour la lecture automatique dans la discussion, les réponses après un mot d'activation et \"Lire à voix haute\" sur une réponse"
       ]
     },
     "v1.9.0": {

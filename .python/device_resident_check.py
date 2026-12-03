@@ -15,10 +15,17 @@
                  the listener's process, battery statistics (`dumpsys batterystats` after a reset, power simulated as
                  unplugged and reset afterwards). Ask the maintainer first; --baseline measures the same without it.
 --only kill      enables the listener, opens the chat, shows that `am kill` spares it, then ends the process like the low
-                 memory killer (`run-as kill -9`, else `am crash`; never `am force-stop`): within --restart-wait seconds the
+                 memory killer (`run-as kill -9`, else JDWP's VirtualMachine.Exit on the debug build, else `am crash`, which
+                 finishes the screen on top; never `am force-stop`): within --restart-wait seconds the
                  system's restart posts "tap to resume" (643, D247) and stops; opening the chat (the tap) listens again (with
                  --words a wake word is played: sound). Then a listening time that ran out meanwhile and a listener the user
-                 turned off: neither brings a reminder within --quiet-wait seconds.
+                 turned off: neither brings a reminder within --quiet-wait seconds (--kill-cases home). Then (D249) the
+                 chat, and the voice settings page, left on top with the screen off when the process ends: the restarted
+                 process may resume that screen behind the lock screen, and the listener waits for the user ("tap to
+                 resume" stays --away-wait seconds, no listening notification, 3-Macaw Speech does not record); on a
+                 phone without a lock password the screen is then turned on and unlocked, and the screen on top resumes
+                 the listener without a tap (--kill-cases chat settings). With a lock password the maintainer unlocks the
+                 phone before and after each of these cases (--unlock-wait seconds; 0 leaves the unlocking out).
 
 --only conversation  ResidentConversationDeviceTest with a scripted 3-Macaw Speech, target and speech engine (no sound)
 --only background, chat, interrupt, echo, ignored
@@ -72,6 +79,8 @@ import argparse
 import hashlib
 import json
 import re
+import socket
+import struct
 import subprocess
 import tempfile
 import sys
@@ -167,7 +176,7 @@ class Device:
             return False
 
     def resumed(self):
-        found = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[:=].*?(\S+/\S+)",
+        found = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[:=].*?(\S+/[^\s}]+)",
                           self.shell("dumpsys activity activities"))
         return found.group(1) if found else "none"
 
@@ -375,15 +384,49 @@ CRASH_SPACING = 125
 ENDED_NOTE = "was ended by the system in the background"
 
 
+def jdwp_exit(device, pid):
+    """Ends the debug build's process with JDWP's VirtualMachine.Exit (command set 1, command 10): it exits as the low
+    memory killer would end it, the system keeps its screens and restarts its sticky service, which a crash does not (the
+    system finishes the crashed app's screen on top, so nothing is recreated behind the lock screen)."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    if "error" in device.adb("forward", f"tcp:{port}", f"jdwp:{pid}").lower():
+        return False
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as connection:
+            connection.sendall(b"JDWP-Handshake")
+            reply = b""
+            while len(reply) < 14:
+                part = connection.recv(14 - len(reply))
+                if not part:
+                    return False
+                reply += part
+            if reply != b"JDWP-Handshake":
+                return False
+            connection.sendall(struct.pack(">IIBBBi", 15, 1, 0, 1, 10, 0))
+            try:
+                connection.recv(64)
+            except OSError:
+                pass
+    except OSError:
+        return False
+    finally:
+        device.adb("forward", "--remove", f"tcp:{port}")
+    return wait(lambda: pid not in device.shell(f"pidof {PACKAGE}").split(), 10)
+
+
 def end_process(device):
-    """Ends the app's process the way a crash or the low memory killer would (never `am force-stop`, after which the system
-    restarts nothing); returns how: kill, or crash on phones that do not let run-as signal the app (XQ-AT72 and XQ-DQ72:
-    SELinux denies it)."""
+    """Ends the app's process the way the low memory killer would (never `am force-stop`, after which the system restarts
+    nothing); returns how: kill (run-as), exit (JDWP, where SELinux denies run-as a signal to the app: XQ-AT72 and
+    XQ-DQ72), else crash."""
     pid = device.shell(f"pidof {PACKAGE}").strip()
     if not pid:
         return "none"
     device.shell(f"run-as {PACKAGE} kill -9 {pid}")
     time.sleep(1)
+    if pid in device.shell(f"pidof {PACKAGE}").split() and jdwp_exit(device, pid):
+        return "exit"
     if pid in device.shell(f"pidof {PACKAGE}").split():
         # A second crash within two minutes counts as repeating: the crash dialog keeps the process alive and its services
         # are not restarted (XQ-AT72 and XQ-DQ72 at 10 s and at 65 s). Crashes are spaced by more than that.
@@ -419,13 +462,18 @@ def device_seconds(device):
     return int(device.shell("date +%s").strip())
 
 
-def noted_since(device, since):
-    """The one-time note of a visible screen (D247) was shown at or after the phone's time [since]."""
+def logged_since(device, since, text):
+    """The listener logged [text] at or after the phone's time [since]."""
     for line in device.shell("logcat -d -v epoch -s StoneResidentListener:I").splitlines():
         fields = line.split()
-        if fields and re.fullmatch(r"\d+\.\d+", fields[0]) and float(fields[0]) >= since and ENDED_NOTE in line:
+        if fields and re.fullmatch(r"\d+\.\d+", fields[0]) and float(fields[0]) >= since and text in line:
             return True
     return False
+
+
+def noted_since(device, since):
+    """The one-time note of a visible screen (D247) was shown at or after the phone's time [since]."""
+    return logged_since(device, since, ENDED_NOTE)
 
 
 def kill(device, options):
@@ -514,6 +562,91 @@ def kill(device, options):
     return first and second and third
 
 
+# The screens of this app that resume the listener (D30). The voice settings page is private, and its alias for other
+# apps needs org.autojs.permission.PLUGIN, a signature permission of AutoJs6: neither the shell nor run-as may open it.
+PAGES = {"chat": ".ChatActivity", "settings": ".SpeechSettingsActivity"}
+
+# Logged where a screen resumed without the user and the listener waits (D249).
+AWAY_NOTE = "while the user is away"
+
+
+def unlocked_by_the_maintainer(device, options, when):
+    """Behind a lock screen with a password: waits up to --unlock-wait seconds for the maintainer to unlock the phone."""
+    if not device.locked():
+        return True
+    if options.unlock_wait <= 0:
+        return False
+    print(f"  waiting up to {options.unlock_wait} s for the maintainer to unlock the phone {when}", flush=True)
+    return wait(lambda: not device.locked(), options.unlock_wait)
+
+
+def kill_on_top(device, options, page):
+    """D249: the system ends the process while [page] is on top with the screen off. Where it restarts the sticky service
+    (Sony) it may recreate that screen behind the lock screen and resume it briefly: on XQ-DQ72 at 19:46:43 (P6-6b) "tap to
+    resume" went after 171 ms and the listener listened again with the screen off. Now the listener waits for the user:
+    643 stays --away-wait seconds (where the system restarts the service), 641 and the service stay away and 3-Macaw Speech
+    does not record. Then, on a phone without a lock password, the screen is turned on and the lock screen dismissed: the
+    screen on top resumes the listener without a tap."""
+    device.wake_screen(True)
+    if not unlocked_by_the_maintainer(device, options, f"before the {page} case"):
+        print(f"FAIL the lock screen needs a password before the {page} case")
+        return False
+    if not device.instrument(CLASS + "RealDeviceTest#enable", residentCase="enable", level=options.level[0]):
+        return False
+    device.wake_screen(True)
+    if page == "chat" or not device.resumed().endswith(PAGES[page]):
+        device.open_chat()
+    if page != "chat":
+        # The maintainer opens the page from the chat (Settings > Voice); the chat has started the listener already.
+        print(f"  waiting up to {options.unlock_wait} s for the maintainer to open Settings > Voice from the chat", flush=True)
+        if not wait(lambda: device.resumed().endswith(PAGES[page]), options.unlock_wait):
+            print(f"FAIL the {page} page was not opened")
+            return False
+        time.sleep(3)
+    if not wait(device.running, 10):
+        print(f"FAIL the listener did not start with the {page}")
+        return False
+    top = device.resumed().rstrip("}").strip()
+    device.wake_screen(False)
+    time.sleep(3)
+    since = device_seconds(device)
+    ended = end_process(device)
+    reminded = reminded_within(device, options.restart_wait)
+    restarts = reminded is not None
+    # The restarted process, the screen on top resumed behind the lock screen or not: nothing listens without the user.
+    held, listening, recording, checks = restarts, False, False, 0
+    end = time.time() + options.away_wait
+    while time.time() < end:
+        shown = device.notifications()
+        held &= RESUME_ID in shown
+        listening |= LISTENING_ID in shown or device.running()
+        recording |= device.recording()
+        checks += 1
+        time.sleep(1)
+    away = logged_since(device, since, AWAY_NOTE)
+    print(f"  {page} on top, screen off: top={top.rsplit('.', 1)[-1]} endedBy={ended} restarted={restarts} "
+          f"remindedAfterSeconds={reminded} reminderHeldSeconds={options.away_wait if held else 'no'} "
+          f"listeningAgain={listening} macawRecorded={recording} checks={checks} screenResumedAway={away} "
+          f"notifications={device.notifications()}")
+    waited = (held or not restarts) and not listening and not recording
+    # The user unlocks the phone: the screen on top resumes the listener (D30, D249).
+    since = device_seconds(device)
+    device.wake_screen(True)
+    if not unlocked_by_the_maintainer(device, options, f"after the {page} case"):
+        print(f"  {page} unlocked: the lock screen needs a password; left to the maintainer")
+        device.shell("input keyevent KEYCODE_SLEEP")
+        return waited
+    running, waiting, recording, heard = listening_again(device, options)
+    shown = device.notifications()
+    noted = noted_since(device, since)
+    print(f"  {page} unlocked: top={device.resumed().rstrip('}').strip().rsplit('.', 1)[-1]} running={running} waiting={waiting} "
+          f"recording={recording} heard={heard} notifications={shown} noted={noted}")
+    resumed = running and waiting and recording and heard is not False and shown == [LISTENING_ID] and noted != restarts
+    device.shell("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    return waited and resumed
+
+
 def reboot(device, options):
     if not device.instrument(CLASS + "RealDeviceTest#enable", residentCase="enable", level=options.level[0]):
         return False
@@ -571,6 +704,13 @@ def main():
     parser.add_argument("--baseline", action="store_true", help="idle: the same without the listener")
     parser.add_argument("--restart-wait", type=int, default=120, help="kill: seconds to wait for the system's restart")
     parser.add_argument("--quiet-wait", type=int, default=45, help="kill: seconds in which no reminder may appear")
+    parser.add_argument("--kill-cases", nargs="+", choices=("home", "chat", "settings"), default=["home", "chat", "settings"],
+                        help="kill: the home screen on top (cases 1 - 3), the chat or the voice settings page on top (D249)")
+    parser.add_argument("--unlock-wait", type=int, default=0,
+                        help="kill: seconds to wait for the maintainer to unlock a phone with a lock password before and "
+                             "after each of the chat and settings cases (0: do not wait)")
+    parser.add_argument("--away-wait", type=int, default=60,
+                        help="kill with the chat or the settings on top: seconds the reminder must stay without the user")
     parser.add_argument("--keep", action="store_true", help="idle, kill: leave the listener on")
     parser.add_argument("--keep-test", action="store_true", help="leave the test APK installed")
     parser.add_argument("--grant-notifications", action="store_true", help="emulators only: pm grant POST_NOTIFICATIONS")
@@ -602,7 +742,8 @@ def main():
             device.shell(f"run-as {PACKAGE}.test sh -c 'mkdir -p files; cat /data/local/tmp/{file.name} > files/{file.name}'")
         device.shell(f"rm /data/local/tmp/{file.name}")
     device.wake_screen(True)
-    if device.locked() and not options.baseline and options.only != ["reboot"]:
+    if (options.only != ["reboot"] and not options.baseline
+            and not unlocked_by_the_maintainer(device, options, "before the first case")):
         print("FAIL the phone is locked: unlock it first")
         device.uninstall_test(options.keep_test)
         return 1
@@ -690,7 +831,11 @@ def main():
             elif case == "idle":
                 passed &= idle(device, options)
             elif case == "kill":
-                passed &= kill(device, options)
+                if "home" in options.kill_cases:
+                    passed &= kill(device, options)
+                for page in ("chat", "settings"):
+                    if page in options.kill_cases:
+                        passed &= kill_on_top(device, options, page)
             elif case == "reboot":
                 passed &= reboot(device, options)
     finally:

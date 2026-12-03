@@ -118,8 +118,11 @@ def summarize(output):
 
 
 def engine_events(shell, receipt):
-    """D248: the language each reading reached the engine with, from the engine's own `tts_speak_success` events
-    (engine, caller_uid, caller_pid, length, locale, rate, ...) of this app's uid within each reading's window."""
+    """D248, D249: the language each reading reached the engine with, from the engine's own `tts_speak_success` events
+    (engine, caller_uid, caller_pid, length, locale, rate, pitch, engine_latency, engine_total, audio_length) of this
+    app's uid within each reading's window, with the characters spoken and the milliseconds of audio per character (a
+    voice that skips the words of another script reads 81 characters of English in 249 ms, about 3 ms each; spoken
+    English takes some 60 ms per character)."""
     found = re.search(r"(?:userId|appId)=(\d+)", shell("dumpsys", "package", PACKAGE, check=False))
     if not found:
         return
@@ -139,9 +142,13 @@ def engine_events(shell, receipt):
         spoken = [fields for at, fields in events if start <= at <= end]
         locales = sorted({fields[4] for fields in spoken})
         engines = sorted({fields[0] for fields in spoken})
+        characters = sum(int(fields[3]) for fields in spoken if fields[3].strip().isdigit())
+        audio = [int(fields[9]) for fields in spoken if len(fields) >= 10 and fields[9].strip().lstrip("-").isdigit()]
+        per_character = round(sum(audio) / characters, 1) if audio and characters else None
         print(f"  {name}: interface={receipt.get(name + '.interface')} applied={receipt.get(name + '.applied')} "
               f"ttsSpeakSuccess={len(spoken)} locale={','.join(locales) or 'none'} engine={','.join(engines) or 'none'} "
-              f"rate={','.join(sorted({fields[5] for fields in spoken})) or 'none'}")
+              f"rate={','.join(sorted({fields[5] for fields in spoken})) or 'none'} characters={characters} "
+              f"audioMillis={sum(audio) if audio else 'none'} millisPerCharacter={per_character}")
 
 
 def main():

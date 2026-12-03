@@ -45,6 +45,10 @@ internal object ResidentTestHooks {
     @Volatile
     var overlay: Boolean? = null
 
+    /** Whether a screen of this app counts as having the user at the phone (D249), instead of asking the phone. */
+    @Volatile
+    var present: Boolean? = null
+
     /** The idle time after which the on-device engine is released (Q101). */
     @Volatile
     var engineIdleMillis: Long? = null

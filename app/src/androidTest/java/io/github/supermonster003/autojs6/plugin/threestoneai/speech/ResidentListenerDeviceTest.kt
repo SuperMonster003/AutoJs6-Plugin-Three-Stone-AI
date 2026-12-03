@@ -86,6 +86,7 @@ class ResidentListenerDeviceTest {
             ResidentMonitor.refused(null)
         }
         ResidentTestHooks.plugin = null
+        ResidentTestHooks.present = null
         MacawSpeechTestHooks.availability = null
         savedFile?.let(file::writeBytes) ?: file.delete()
         if (savedEnabled) ResidentListener.setEnabled(context, true)
@@ -445,6 +446,34 @@ class ResidentListenerDeviceTest {
         ActivityScenario.launch(ChatActivity::class.java).use {
             waitFor("the switch is off") { !ResidentListener.enabled(context) }
             assertEquals(1, plugin.sessions.size)
+        }
+    }
+
+    @Test
+    fun aScreenWithoutTheUserLeavesTheReminder() {
+        // D249: a screen of this app resumed behind the lock screen, as the chat left on top after the system restarted
+        // the process; the hook stands for the lock screen, the window's focus for the user who unlocked the phone.
+        listOf(ChatActivity::class.java, SpeechSettingsActivity::class.java).forEach { page ->
+            ResidentListener.setEnabled(context, true)
+            ResidentNotifications.resume(context, ended = true)
+            ResidentTestHooks.present = false
+            ActivityScenario.launch(page).use { scenario ->
+                SystemClock.sleep(1_500L)
+                assertNull(page.simpleName, ResidentMonitor.state)
+                assertTrue(page.simpleName, plugin.sessions.isEmpty())
+                if (notifications.areNotificationsEnabled()) {
+                    assertTrue(page.simpleName, shown(ResidentNotifications.RESUME_ID))
+                    assertFalse(page.simpleName, shown(ResidentNotifications.LISTENING_ID))
+                }
+                ResidentTestHooks.present = null
+                scenario.onActivity { activity -> activity.onWindowFocusChanged(true) }
+                awaitState(ResidentState.WAITING)
+                assertEquals(page.simpleName, 1, plugin.sessions.size)
+                waitFor("the reminder goes") { !shown(ResidentNotifications.RESUME_ID) }
+            }
+            instrumentation.runOnMainSync { ResidentListener.turnOff(context) }
+            waitFor("the listener is off") { ResidentMonitor.state == null }
+            plugin.sessions.clear()
         }
     }
 

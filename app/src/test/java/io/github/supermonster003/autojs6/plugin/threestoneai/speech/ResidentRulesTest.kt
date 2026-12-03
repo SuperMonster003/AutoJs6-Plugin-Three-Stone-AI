@@ -14,7 +14,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-/** Rules of the resident listener (roadmap P6-4: D15, D27 - D32, D39, D207, D210, D247). */
+/** Rules of the resident listener (roadmap P6-4: D15, D27 - D32, D39, D207, D210, D247, D249). */
 class ResidentRulesTest {
     private val xiaoshi = ResidentKeywords.DEFAULT.first()
 
@@ -205,6 +205,42 @@ class ResidentRulesTest {
         // Turned off by the user or by the timer, or the listening time ran out meanwhile: no note.
         assertFalse(ResidentEnded.of(run, currentPid = 5_000, ProcessExit(2, 20_000L), ResidentResume.NOTHING))
         assertFalse(ResidentEnded.of(run, currentPid = 5_000, ProcessExit(2, 20_000L), ResidentResume.TURN_OFF))
+        // A screen resumed without the user (D249): not yet; the note waits with the record for a screen with the user.
+        assertFalse(ResidentEnded.of(run, currentPid = 5_000, ProcessExit(2, 20_000L), ResidentResume.WAIT))
+    }
+
+    @Test
+    fun `a screen resumed without the user waits for the user`() {
+        val always = ResidentSettings()
+        val timed = ResidentSettings(duration = ListeningDuration.MINUTES_10).turnedOn(1_000L)
+        val deadline = checkNotNull(timed.deadline)
+        // The chat left on top, recreated behind the lock screen after the system restarted the process (D249): no start.
+        assertEquals(ResidentResume.WAIT, ResidentResume.of(enabled = true, always, 0L, present = false))
+        assertEquals(ResidentResume.WAIT, ResidentResume.of(enabled = true, timed, deadline - 1, present = false))
+        // The same screen once the user unlocked the phone: resumes as before (D30, D247).
+        assertEquals(ResidentResume.RESUME, ResidentResume.of(enabled = true, always, 0L, present = true))
+        assertEquals(ResidentResume.RESUME, ResidentResume.of(enabled = true, timed, deadline - 1, present = true))
+        // A listening time that ran out turns the switch off even without the user (no microphone, as a restart does).
+        assertEquals(ResidentResume.TURN_OFF, ResidentResume.of(enabled = true, timed, deadline, present = false))
+        // Turned off: nothing, with or without the user.
+        assertEquals(ResidentResume.NOTHING, ResidentResume.of(enabled = false, always, 0L, present = false))
+        assertEquals(ResidentResume.NOTHING, ResidentResume.of(enabled = false, timed, deadline, present = false))
+        // A reboot, an update and the system's restart do not ask for the user: their decisions stay as they were.
+        assertEquals(ResidentResume.RESUME, ResidentResume.of(enabled = true, always, 0L))
+        assertEquals(ResidentStart.REMIND, ResidentStart.of(restarted = true, enabled = true, always, 0L))
+    }
+
+    @Test
+    fun `the user is at the phone only with the screen on and unlocked`() {
+        assertTrue(UserPresence.of(interactive = true, keyguardLocked = false))
+        // The screen off, the lock screen over it, or both.
+        assertFalse(UserPresence.of(interactive = false, keyguardLocked = false))
+        assertFalse(UserPresence.of(interactive = true, keyguardLocked = true))
+        assertFalse(UserPresence.of(interactive = false, keyguardLocked = true))
+        // A system service that is missing counts as away.
+        assertFalse(UserPresence.of(interactive = null, keyguardLocked = false))
+        assertFalse(UserPresence.of(interactive = true, keyguardLocked = null))
+        assertFalse(UserPresence.of(interactive = null, keyguardLocked = null))
     }
 
     // Other apps (D28, D31)

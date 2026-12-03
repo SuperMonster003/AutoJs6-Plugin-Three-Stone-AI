@@ -90,6 +90,7 @@ import io.github.supermonster003.autojs6.plugin.threestoneai.speech.LiveVoiceRou
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeech
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.MacawSpeechConnection
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentListener
+import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ResidentScreen
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudMenuItem
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadAloudPolicy
 import io.github.supermonster003.autojs6.plugin.threestoneai.speech.ReadingLanguage
@@ -185,6 +186,13 @@ class ChatActivity : ConfiguredActivity() {
     private var renderedAttachmentKey: String? = null
     private val attachmentImportReceiver: (ChatAttachmentImport) -> Unit = { result -> onAttachmentImported(result) }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val residentScreen = ResidentScreen(this) {
+        showSnackbar(
+            drawerLayout,
+            getString(R.string.resident_resume_note),
+            com.google.android.material.snackbar.Snackbar.LENGTH_LONG,
+        )
+    }
     // The reply being generated belongs to the process-wide coordinator (roadmap D77), so a
     // configuration change or leaving the chat does not interrupt it.
     private lateinit var generationCoordinator: ChatGenerationCoordinator
@@ -816,15 +824,9 @@ class ChatActivity : ConfiguredActivity() {
         refreshTargetCatalog(importCoordinator.managerState())
         // A recognition model or the microphone permission of 3-Macaw Speech may have changed meanwhile.
         macawSpeech.refresh()
-        // An enabled resident listener resumes on a visible screen only (roadmap D30); when the system ended its last
-        // process in the background without restarting it, the screen says so once (D247).
-        if (ResidentListener.resume(this)) {
-            showSnackbar(
-                drawerLayout,
-                getString(R.string.resident_resume_note),
-                com.google.android.material.snackbar.Snackbar.LENGTH_LONG,
-            )
-        }
+        // An enabled resident listener resumes on a visible screen only, with the user at the phone (roadmap D30, D249);
+        // when the system ended its last process in the background without restarting it, the screen says so once (D247).
+        residentScreen.onResume()
         refreshSpeechAvailability()
         refreshDrawerHistory()
         updateController.checkAutomaticallyIfDue()
@@ -834,7 +836,13 @@ class ChatActivity : ConfiguredActivity() {
     override fun onPause() {
         mainHandler.removeCallbacks(appearanceWait)
         appearanceSettled = false
+        residentScreen.onPause()
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        residentScreen.onWindowFocusChanged(hasFocus)
     }
 
     // A cold start may recreate the chat once the AutoJs6 appearance is known; work started before

@@ -1,12 +1,10 @@
 package io.github.supermonster003.autojs6.plugin.threestoneai.speech
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -171,17 +169,13 @@ internal class ServiceWakePort(
     override fun keywords(): List<String> = keywords.invoke()
 
     override fun route(): WakeRoute = WakeRoute.of(
-        unlocked = ResidentTestHooks.unlocked ?: unlocked(),
+        unlocked = ResidentTestHooks.unlocked ?: ResidentListener.present(service),
         screenVisible = WakeInbox.chat != null || application.screenVisible,
         overlay = ResidentTestHooks.overlay ?: overlay(),
     ).also { route ->
         lastRoute = route
         Log.i(TAG, "Wake word goes to $route")
     }
-
-    private fun unlocked(): Boolean =
-        service.getSystemService(PowerManager::class.java)?.isInteractive == true &&
-            service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
 
     /** Before API 29 an app may open a screen at any time. */
     private fun overlay(): Boolean = Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(service)

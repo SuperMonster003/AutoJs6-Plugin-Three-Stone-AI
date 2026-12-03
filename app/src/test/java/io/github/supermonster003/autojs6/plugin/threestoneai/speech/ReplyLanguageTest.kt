@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Roadmap D248: the first speakable sentence of a reply picks its voice once. */
+/** Roadmap D248, with D249 for Latin letters: the first speakable sentence of a reply picks its voice once. */
 class ReplyLanguageTest {
     @Test
     fun eachScriptIsRecognized() {
@@ -62,11 +62,71 @@ class ReplyLanguageTest {
     }
 
     @Test
-    fun latinOrUndecidableTextKeepsTheInterfaceLanguage() {
-        assertEquals(listOf("zh-CN"), ReadAloudPolicy.languageTags("Hello there.", "zh-CN", null))
-        assertEquals(listOf("ar"), ReadAloudPolicy.languageTags("Hello there.", "ar", null))
-        assertEquals(listOf("fr-FR"), ReadAloudPolicy.languageTags("Hello there.", "fr-FR", null))
+    fun latinLettersAskForEnglishBeforeANonLatinInterfaceLanguage() {
+        // Q106 / D249: the interfaces that do not write in Latin letters (P6-6b: a Chinese voice read 81 characters of
+        // English in 249 ms).
+        val english = "The weather is nice today. Let us take a walk in the park."
+        listOf("zh-CN", "zh-TW", "zh-HK", "ja-JP", "ko-KR", "ru-RU", "ar").forEach { tag ->
+            assertEquals(tag, listOf("en-US", tag), ReadAloudPolicy.languageTags(english, tag, null))
+        }
+        assertEquals(listOf("en-US", "zh-CN"), ReadingLanguage("zh-CN", null).decide("Hello there."))
+    }
+
+    @Test
+    fun aLatinInterfaceLanguageKeepsLatinLetters() {
+        listOf("en-US", "en-GB", "fr-FR", "es-ES", "de-DE").forEach { tag ->
+            assertEquals(tag, listOf(tag), ReadAloudPolicy.languageTags("Hello there.", tag, null))
+        }
+        assertEquals(listOf("fr-FR"), ReadAloudPolicy.languageTags("Il fait beau aujourd'hui, à Paris.", "fr-FR", null))
+        assertEquals(listOf("es-ES"), ReadAloudPolicy.languageTags("Hace buen tiempo hoy.", "es-ES", null))
+    }
+
+    @Test
+    fun theFirstPreferredLanguageInLatinLettersComesFirst() {
+        // Only the voice command's language writes in Latin letters, or only the interface's.
+        assertEquals(listOf("en-US", "zh-CN"), ReadAloudPolicy.languageTags("Sure, here it is.", "zh-CN", "en-US"))
+        assertEquals(listOf("fr-FR", "ar"), ReadAloudPolicy.languageTags("Sure, here it is.", "ar", "fr-FR"))
+        assertEquals(listOf("en-GB", "zh-CN"), ReadAloudPolicy.languageTags("Sure, here it is.", "en-GB", "zh-CN"))
+        assertEquals(listOf("es-ES", "ja-JP"), ReadAloudPolicy.languageTags("Sure, here it is.", "es-ES", "ja-JP"))
+        // Both do: the voice command's first, as before.
+        assertEquals(listOf("en-US", "fr-FR"), ReadAloudPolicy.languageTags("Sure, here it is.", "fr-FR", "en-US"))
+        // Neither does: English first, then both.
+        assertEquals(listOf("en-US", "ru-RU", "zh-CN"), ReadAloudPolicy.languageTags("Sure, here it is.", "zh-CN", "ru-RU"))
+        // Languages in other scripts (Greek, Thai, Hindi) do not write in Latin letters either.
+        assertEquals(listOf("en-US", "el-GR"), ReadAloudPolicy.languageTags("Sure, here it is.", "el-GR", null))
+        assertEquals(listOf("en-US", "th-TH"), ReadAloudPolicy.languageTags("Sure, here it is.", "th-TH", null))
+        assertTrue(ReplyScript.writesLatin("en-US"))
+        assertTrue(ReplyScript.writesLatin("fr"))
+        assertTrue(ReplyScript.writesLatin("vi-VN"))
+        assertFalse(ReplyScript.writesLatin("zh-Hans-CN"))
+        assertFalse(ReplyScript.writesLatin("ar"))
+        assertFalse(ReplyScript.writesLatin("hi-IN"))
+    }
+
+    @Test
+    fun mixedChineseAndEnglishPicksOneLanguageEitherWay() {
+        assertEquals(listOf("en-US", "zh-CN"), ReadAloudPolicy.languageTags("This is 中文 text in English.", "zh-CN", null))
+        assertEquals(listOf("en-US", "zh-CN"), ReadAloudPolicy.languageTags("Use the LiteRT-LM engine for 本地 models.", "zh-CN", null))
+        assertEquals(listOf("zh-CN"), ReadAloudPolicy.languageTags("TextToSpeech 接口的用法如下.", "zh-CN", null))
+        assertEquals(listOf("zh-CN", "en-US"), ReadAloudPolicy.languageTags("在 Android 上用 Kotlin 写.", "en-US", null))
+        assertEquals(listOf("en-US"), ReadAloudPolicy.languageTags("This is 中文 text in English.", "en-US", null))
+    }
+
+    @Test
+    fun textWithoutADecidableScriptKeepsThePreferredLanguages() {
         assertEquals(listOf("ja-JP"), ReadAloudPolicy.languageTags("42", "ja-JP", null))
+        assertEquals(listOf("zh-CN"), ReadAloudPolicy.languageTags("... !? 😀", "zh-CN", null))
+        assertEquals(listOf("en-US", "zh-CN"), ReadAloudPolicy.languageTags("2026-12-03", "zh-CN", "en-US"))
+        // Digits and punctuation alone never decide; the fallback holds until a sentence with letters.
+        val language = ReadingLanguage("zh-CN", null)
+        assertNull(language.decide("1. 2. 3."))
+        assertEquals(listOf("zh-CN"), language.fallback)
+        // Greek, Thai: neither Latin letters nor a script that picks a voice.
+        assertFalse(ReplyScript.latin("Καλημέρα κόσμε."))
+        assertEquals(listOf("zh-CN"), ReadAloudPolicy.languageTags("Καλημέρα κόσμε.", "zh-CN", null))
+        assertEquals(listOf("el-GR"), ReadAloudPolicy.languageTags("Καλημέρα κόσμε.", "el-GR", null))
+        assertTrue(ReplyScript.latin("Hello, 世界 and friends."))
+        assertFalse(ReplyScript.latin("42"))
     }
 
     @Test

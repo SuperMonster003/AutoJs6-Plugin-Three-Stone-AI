@@ -158,18 +158,41 @@ internal enum class ResidentGate {
     }
 }
 
-/** D30, D207 with D39: what a visible screen, a reboot or an update does with the switch. */
+/** D30, D207 with D39, D249: what a visible screen, a reboot or an update does with the switch. */
 internal enum class ResidentResume {
-    NOTHING, TURN_OFF, RESUME;
+    NOTHING, TURN_OFF, RESUME,
+
+    /**
+     * A screen of this app resumed without the user (D249): the screen is off or the lock screen still covers it, as when
+     * the system restarted the process and recreated the chat left on top behind the lock screen. Nothing changes: no
+     * start, "tap to resume" (643) and the record of the last listening process stay, and no note. The screen resumes the
+     * listener once the user is there.
+     */
+    WAIT;
 
     companion object {
-        /** An enabled listener resumes (or, after a reboot or an update, reminds), unless its listening time ran out meanwhile. */
-        fun of(enabled: Boolean, settings: ResidentSettings, now: Long): ResidentResume = when {
+        /**
+         * An enabled listener resumes (or, after a reboot or an update, reminds), unless its listening time ran out
+         * meanwhile, which turns it off even without the user (it opens no microphone, as a restart or a reboot does).
+         * [present] is [UserPresence] of the screen that asks; a reboot, an update and the system's restart pass true.
+         */
+        fun of(enabled: Boolean, settings: ResidentSettings, now: Long, present: Boolean = true): ResidentResume = when {
             !enabled -> NOTHING
             settings.expired(now) -> TURN_OFF
+            !present -> WAIT
             else -> RESUME
         }
     }
+}
+
+/**
+ * Whether the user is at the phone (D249): the screen is on ([interactive], `PowerManager.isInteractive`) and no lock
+ * screen covers it ([keyguardLocked], `KeyguardManager.isKeyguardLocked`); unknown (a missing system service) counts as
+ * away. A wake word opens a screen only for a present user (P6-5) and a screen of this app resumes the listener only for
+ * one (D249).
+ */
+internal object UserPresence {
+    fun of(interactive: Boolean?, keyguardLocked: Boolean?): Boolean = interactive == true && keyguardLocked == false
 }
 
 /**
@@ -190,7 +213,7 @@ internal enum class ResidentStart {
         fun of(restarted: Boolean, enabled: Boolean, settings: ResidentSettings, now: Long): ResidentStart = when {
             !restarted -> COMMAND
             else -> when (ResidentResume.of(enabled, settings, now)) {
-                ResidentResume.RESUME -> REMIND
+                ResidentResume.RESUME, ResidentResume.WAIT -> REMIND
                 ResidentResume.TURN_OFF -> TURN_OFF
                 ResidentResume.NOTHING -> STOP
             }

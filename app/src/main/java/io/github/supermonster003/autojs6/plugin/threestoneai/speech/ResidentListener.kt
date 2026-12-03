@@ -1,6 +1,7 @@
 package io.github.supermonster003.autojs6.plugin.threestoneai.speech
 
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import android.util.Log
 import io.github.supermonster003.autojs6.plugin.threestoneai.ThreeStoneAiPlugin
@@ -81,13 +83,20 @@ internal object ResidentListener {
 
     /**
      * A screen of this app became visible (D30): an enabled listener without a rival resumes; one whose listening time
-     * ran out while nothing ran is turned off instead (D39). True when the screen should say once that the system ended
-     * the last listening process in the background (D247, systems that do not restart the service, such as ColorOS 15).
+     * ran out while nothing ran is turned off instead (D39). [ResidentResumed.NOTED] when the screen should say once that
+     * the system ended the last listening process in the background (D247, systems that do not restart the service, such
+     * as ColorOS 15). A screen resumed without the user, behind the lock screen or with the screen off, changes nothing
+     * and gets [ResidentResumed.AWAY] (D249): the system may restart the process and resume the chat left on top there.
      */
-    fun resume(context: Context): Boolean {
-        val run = lastRun(context)
+    fun resume(context: Context): ResidentResumed {
         val enabled = enabled(context)
-        val action = ResidentResume.of(enabled, settings(context).read(), System.currentTimeMillis())
+        val present = ResidentTestHooks.present ?: present(context)
+        val action = ResidentResume.of(enabled, settings(context).read(), System.currentTimeMillis(), present)
+        if (action == ResidentResume.WAIT) {
+            Log.i(TAG, "A screen resumed while the user is away (screen off or locked): the listener waits for the user")
+            return ResidentResumed.AWAY
+        }
+        val run = lastRun(context)
         val exit = run?.takeIf { it.pid != Process.myPid() }?.let { exitOf(context, it.pid) }
         var ended = ResidentEnded.of(run, Process.myPid(), exit, action)
         // Read once: a run of another process is consumed here, the one of this process stays until the service stops.
@@ -95,11 +104,17 @@ internal object ResidentListener {
         when (action) {
             ResidentResume.TURN_OFF -> turnOff(context)
             ResidentResume.RESUME -> if (others(context).isEmpty()) start(context) else ended = false
-            ResidentResume.NOTHING -> Unit
+            ResidentResume.NOTHING, ResidentResume.WAIT -> Unit
         }
         if (ended) Log.i(TAG, "Resident listener was ended by the system in the background (reason ${exit?.reason}): noted")
-        return ended
+        return if (ended) ResidentResumed.NOTED else ResidentResumed.DONE
     }
+
+    /** [UserPresence] of the phone right now: the screen is on and not locked (D249, P6-5). */
+    fun present(context: Context): Boolean = UserPresence.of(
+        context.getSystemService(PowerManager::class.java)?.isInteractive,
+        context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked,
+    )
 
     /** The service starts listening in this process (D247). */
     fun markRun(context: Context) {
@@ -156,6 +171,18 @@ internal object ResidentListener {
     private const val RUN_PREFERENCES = "resident_listener_run"
     private const val KEY_PID = "pid"
     private const val KEY_STARTED_AT = "started_at"
+}
+
+/** What [ResidentListener.resume] did for a visible screen (D247, D249). */
+internal enum class ResidentResumed {
+    /** Resumed, turned off, or nothing to do. */
+    DONE,
+
+    /** The same, and the screen says once that the system ended the last listening process (D247). */
+    NOTED,
+
+    /** The user is away (D249): nothing changed; the screen asks again once the user is there ([ResidentScreen]). */
+    AWAY,
 }
 
 /** "Only while charging" (D39): plugged into any power source, charging or not (battery care may hold the charge). */

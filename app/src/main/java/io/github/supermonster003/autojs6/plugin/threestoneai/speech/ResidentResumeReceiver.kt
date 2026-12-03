@@ -17,7 +17,8 @@ class ResidentResumeReceiver : BroadcastReceiver() {
         val enabled = ResidentListener.enabled(context)
         when (ResidentResume.of(enabled, ResidentListener.settings(context).read(), System.currentTimeMillis())) {
             ResidentResume.TURN_OFF -> ResidentListener.turnOff(context)
-            ResidentResume.RESUME -> ResidentNotifications.resume(context)
+            // Asked without the user's presence: nothing starts here either way (D249).
+            ResidentResume.RESUME, ResidentResume.WAIT -> ResidentNotifications.resume(context)
             ResidentResume.NOTHING -> Unit
         }
     }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 32,
-  "updatedAtEpochMillis": 1796263571465,
+  "revision": 33,
+  "updatedAtEpochMillis": 1796357436305,
   "providers": {
     "openai": {
       "defaultModelId": "gpt-5.6-sol",
@@ -121,6 +121,7 @@
         "z-ai/glm-5.3-prime",
         "z-ai/glm-5.3-flashx",
         "z-ai/glm-5.3-flash",
+        "minimax/minimax-m4",
         "minimax/minimax-m3.1-flash",
         "minimax/minimax-m3",
         "minimax/minimax-m2.7",
